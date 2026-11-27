@@ -2,7 +2,6 @@ using Unity.Burst;
 using Unity.Burst.Intrinsics;
 using Unity.Collections;
 using Unity.Entities;
-using Unity.Jobs;
 using Unity.Mathematics;
 
 namespace CommonEcs.UtilityBrain {
@@ -12,38 +11,66 @@ namespace CommonEcs.UtilityBrain {
     /// </summary>
     [UpdateInGroup(typeof(UtilityBrainSystemGroup))]
     [UpdateBefore(typeof(ResolveBestOptionSystem))]
-    public partial class WriteValuesToOwnersSystem : JobSystemBase {
+    public partial struct WriteValuesToOwnersSystem : ISystem {
         private EntityQuery considerationsQuery;
         private EntityQuery optionsQuery;
 
-        protected override void OnCreate() {
-            this.considerationsQuery = GetEntityQuery(typeof(Consideration));
-            this.optionsQuery = GetEntityQuery(typeof(UtilityOption));
+        private EntityTypeHandle entityType;
+        private ComponentTypeHandle<Consideration> considerationType;
+        private ComponentTypeHandle<UtilityOption> optionType;
+        private BufferTypeHandle<UtilityValue> utilityValueType;
+        private BufferLookup<UtilityValue> allValueLists;
+        private BufferLookup<UtilityValueWithOption> allBrainValueBuffers;
+
+        [BurstCompile]
+        public void OnCreate(ref SystemState state) {
+            this.considerationsQuery = new EntityQueryBuilder(Allocator.Temp)
+                .WithAll<Consideration>()
+                .Build(ref state);
+            
+            this.optionsQuery = new EntityQueryBuilder(Allocator.Temp)
+                .WithAll<UtilityOption>()
+                .Build(ref state);
+
+            this.entityType = state.GetEntityTypeHandle();
+            this.considerationType = state.GetComponentTypeHandle<Consideration>(true);
+            this.optionType = state.GetComponentTypeHandle<UtilityOption>();
+            this.utilityValueType = state.GetBufferTypeHandle<UtilityValue>();
+            this.allValueLists = state.GetBufferLookup<UtilityValue>();
+            this.allBrainValueBuffers = state.GetBufferLookup<UtilityValueWithOption>();
         }
 
-        protected override JobHandle OnUpdate(JobHandle inputDeps) {
-            WriteConsiderationsToOptionJob writeConsiderationsToOptions = new() {
-                considerationType = GetComponentTypeHandle<Consideration>(true),
-                allValueLists = GetBufferLookup<UtilityValue>()
-            };
-            JobHandle handle = writeConsiderationsToOptions.ScheduleParallel(this.considerationsQuery, inputDeps);
+        [BurstCompile]
+        public void OnUpdate(ref SystemState state) {
+            this.entityType.Update(ref state);
+            this.considerationType.Update(ref state);
+            this.optionType.Update(ref state);
+            this.utilityValueType.Update(ref state);
+            this.allValueLists.Update(ref state);
+            this.allBrainValueBuffers.Update(ref state);
 
-            ComponentTypeHandle<UtilityOption> optionType = GetComponentTypeHandle<UtilityOption>();
-            
-            ComputeOptionValuesJob computeOptionValues = new() {
-                optionType = optionType,
-                utilityValueType = GetBufferTypeHandle<UtilityValue>()
+            WriteConsiderationsToOptionJob writeConsiderationsToOptions = new() {
+                considerationType = this.considerationType,
+                allValueLists = this.allValueLists
             };
-            handle = computeOptionValues.ScheduleParallel(this.optionsQuery, handle);
+            state.Dependency = writeConsiderationsToOptions.ScheduleParallel(this.considerationsQuery, state.Dependency);
+
+            ComputeOptionValuesJob computeOptionValues = new() {
+                optionType = this.optionType,
+                utilityValueType = this.utilityValueType
+            };
+            state.Dependency = computeOptionValues.ScheduleParallel(this.optionsQuery, state.Dependency);
 
             WriteOptionsToBrainJob writeOptionsToBrain = new() {
-                entityType = GetEntityTypeHandle(),
-                optionType = optionType,
-                allBrainValueBuffers = GetBufferLookup<UtilityValueWithOption>()
+                entityType = this.entityType,
+                optionType = this.optionType,
+                allBrainValueBuffers = this.allBrainValueBuffers
             };
-            handle = writeOptionsToBrain.ScheduleParallel(this.optionsQuery, handle);
-            
-            return handle;
+            state.Dependency = writeOptionsToBrain.ScheduleParallel(this.optionsQuery, state.Dependency);
+        }
+
+        [BurstCompile]
+        public void OnDestroy(ref SystemState state) {
         }
         
         [BurstCompile]

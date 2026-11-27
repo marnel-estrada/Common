@@ -35,9 +35,9 @@ namespace CommonEcs.UtilityBrain {
             public void Execute(in ArchetypeChunk chunk, int unfilteredChunkIndex, bool useEnabledMask, in v128 chunkEnabledMask) {
                 NativeArray<UtilityBrain> brains = chunk.GetNativeArray(ref this.brainType);
                 BufferAccessor<UtilityValueWithOption> valuesList = chunk.GetBufferAccessor(ref this.valueBufferType);
-
-                ChunkEntityEnumerator enumerator = new(useEnabledMask, chunkEnabledMask, chunk.Count);
-                while (enumerator.NextEntityIndex(out int i)) {
+                
+                DotsAssert.IsFalse(useEnabledMask);
+                for (int i = 0; i < chunk.Count; i++) {
                     UtilityBrain brain = brains[i];
                     if (!brain.shouldExecute) {
                         // It did not execute. Skip.

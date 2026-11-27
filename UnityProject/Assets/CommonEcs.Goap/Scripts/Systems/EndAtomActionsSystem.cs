@@ -76,9 +76,9 @@ namespace CommonEcs.Goap {
         
             public void Execute(in ArchetypeChunk chunk, int unfilteredChunkIndex, bool useEnabledMask, in v128 chunkEnabledMask) {
                 NativeArray<GoapAgent> agents = chunk.GetNativeArray(ref this.agentType);
-
-                ChunkEntityEnumerator enumerator = new(useEnabledMask, chunkEnabledMask, chunk.Count);
-                while (enumerator.NextEntityIndex(out int i)) {
+                
+                DotsAssert.IsFalse(useEnabledMask);
+                for (int i = 0; i < chunk.Count; i++) {
                     GoapAgent agent = agents[i];
                     if (agent.state != AgentState.CLEANUP) {
                         // Not yet cleaning up. Skip.
@@ -87,7 +87,7 @@ namespace CommonEcs.Goap {
 
                     agent.state = AgentState.IDLE;
                     agents[i] = agent; // Modify
-                } 
+                }
             }
         }
 
@@ -103,9 +103,9 @@ namespace CommonEcs.Goap {
             
             public void Execute(in ArchetypeChunk chunk, int unfilteredChunkIndex, bool useEnabledMask, in v128 chunkEnabledMask) {
                 NativeArray<AtomAction> atomActions = chunk.GetNativeArray(ref this.atomActionType);
-
-                ChunkEntityEnumerator enumerator = new(useEnabledMask, chunkEnabledMask, chunk.Count);
-                while (enumerator.NextEntityIndex(out int i)) {
+                
+                DotsAssert.IsFalse(useEnabledMask);
+                for (int i = 0; i < chunk.Count; i++) {
                     AtomAction atomAction = atomActions[i];
 
                     // Apply only to atom actions that were executing
@@ -139,9 +139,9 @@ namespace CommonEcs.Goap {
 
             public void Execute(in ArchetypeChunk chunk, int unfilteredChunkIndex, bool useEnabledMask, in v128 chunkEnabledMask) {
                 NativeArray<GoapPlanner> planners = chunk.GetNativeArray(ref this.plannerType);
-
-                ChunkEntityEnumerator enumerator = new(useEnabledMask, chunkEnabledMask, chunk.Count);
-                while (enumerator.NextEntityIndex(out int i)) {
+                
+                DotsAssert.IsFalse(useEnabledMask);
+                for (int i = 0; i < chunk.Count; i++) {
                     GoapPlanner planner = planners[i];
                     GoapAgent agent = this.allAgents[planner.agentEntity];
                     
@@ -180,9 +180,9 @@ namespace CommonEcs.Goap {
                 NativeArray<Entity> entities = chunk.GetNativeArray(this.entityType);
                 NativeArray<GoapAgent> agents = chunk.GetNativeArray(ref this.agentType);
                 NativeArray<DebugEntity> debugEntities = chunk.GetNativeArray(ref this.debugEntityType);
-
-                ChunkEntityEnumerator enumerator = new(useEnabledMask, chunkEnabledMask, chunk.Count);
-                while (enumerator.NextEntityIndex(out int i)) {
+                
+                DotsAssert.IsFalse(useEnabledMask);
+                for (int i = 0; i < chunk.Count; i++) {
                     GoapAgent agent = agents[i];
                     if (agent.state != AgentState.EXECUTING) {
                         // Skip agents that are not executing

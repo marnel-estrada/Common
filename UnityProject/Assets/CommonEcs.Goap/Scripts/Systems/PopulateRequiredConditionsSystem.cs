@@ -68,7 +68,7 @@ namespace CommonEcs.Goap {
                         // We just reuse the hash set here to avoid frequent memory allocation
                         addedActions.Clear();
                         DynamicBuffer<RequiredCondition> requiredConditions = requiredConditionsList[i];
-                        Process(planner, ref requiredConditions, ref addedActions);
+                        Process(ref planner, ref requiredConditions, ref addedActions);
                     } else {
                         // Should have a current goal
                         throw new Exception("Planner is trying to plan but doesn't have a current goal.");
@@ -76,7 +76,7 @@ namespace CommonEcs.Goap {
                 }
             }
 
-            private void Process(in GoapPlanner planner, ref DynamicBuffer<RequiredCondition> requiredConditions, 
+            private void Process(ref GoapPlanner planner, ref DynamicBuffer<RequiredCondition> requiredConditions, 
                 ref NativeHashSet<int> addedActions) {
                 // Clear first
                 requiredConditions.Clear();

@@ -112,7 +112,7 @@ namespace CommonEcs.Goap {
                     BoolHashMap boolHashMap = ToBoolHashMap(bucket);
 
                     NativeList<ResolvedAction> actionList = new(Allocator.Temp);
-                    NativeHashSet<int> actionsBeingEvaluated = new(4, Allocator.Temp);
+                    NativeHashSet<int> actionsBeingEvaluated = new(64, Allocator.Temp);
                     Condition currentGoal = planner.currentGoal.ValueOrError();
                     bool result = SearchActions(currentGoal, domain, ref boolHashMap, ref actionList, ref actionsBeingEvaluated, debug.enabled);
 
@@ -248,7 +248,7 @@ namespace CommonEcs.Goap {
                     actionsBeingEvaluated.Add(action.id);
 
                     BoolHashMap conditionsMapCopy = conditionsMap;
-                    NativeList<ResolvedAction> tempActionList = new(Allocator.Temp);
+                    NativeList<ResolvedAction> tempActionList = new(64, Allocator.Temp);
                     bool searchSuccess = SearchActionsToSatisfyPreconditions(action, domain, ref conditionsMapCopy, 
                         ref tempActionList, ref actionsBeingEvaluated, isDebug);
 

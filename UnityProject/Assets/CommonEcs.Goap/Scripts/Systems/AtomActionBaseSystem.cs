@@ -126,95 +126,82 @@ namespace CommonEcs.Goap {
 
                 this.processor.BeforeChunkIteration(chunk);
 
+                DotsAssert.IsFalse(useEnabledMask);
+                int baseEntityIndex = this.chunkBaseEntityIndices[unfilteredChunkIndex];
+
                 if (this.isActionFilterHasArray) {
-                    ExecuteHasData(chunk, unfilteredChunkIndex, useEnabledMask, chunkEnabledMask, ref atomActions, ref filterActions);
+                    ExecuteHasData(chunk, baseEntityIndex, ref atomActions, ref filterActions);
                 } else {
-                    ExecuteNoData(chunk, unfilteredChunkIndex, useEnabledMask, chunkEnabledMask, ref atomActions, ref filterActions);
+                    ExecuteNoData(chunk, baseEntityIndex, ref atomActions);
                 }
             }
 
-            private void ExecuteHasData(in ArchetypeChunk chunk, int unfilteredChunkIndex, bool useEnabledMask, v128 chunkEnabledMask,
+            private void ExecuteHasData(in ArchetypeChunk chunk, int baseEntityIndex,
                 ref NativeArray<AtomAction> atomActions, ref NativeArray<TActionFilter> filterActions) {
-                ChunkEntityEnumeratorWithQueryIndex enumerator = new(
-                    useEnabledMask, chunkEnabledMask, chunk.Count, ref this.chunkBaseEntityIndices, unfilteredChunkIndex);
-                while (enumerator.NextEntity(out int i, out int queryIndex)) {
+                for (int i = 0; i < chunk.Count; i++) {
+                    int queryIndex = baseEntityIndex + i;
                     AtomAction atomAction = atomActions[i];
                     GoapAgent agent = this.allAgents[atomAction.agentEntity];
                     DebugEntity debug = this.allDebugEntities[atomAction.agentEntity];
-
-                    if (debug.enabled) {
-                        int breakpoint = 0;
-                        ++breakpoint;
-                    }
-
-                    if (agent.state == AgentState.CLEANUP) {
-                        // Time to cleanup
-                        Cleanup(ref atomAction, ref atomActions, ref filterActions, i, queryIndex);
-                        continue;
-                    }
-
-                    if (!atomAction.canExecute) {
-                        // The current atom action cannot execute yet
-                        // Or not yet time to execute
-                        continue;
-                    }
-
                     TActionFilter actionFilter = filterActions[i];
-                    ExecuteAction(ref atomAction, ref actionFilter, i, queryIndex);
-                    filterActions[i] = actionFilter; // Modify
 
-                    atomActions[i] = atomAction; // Modify
+                    try {
+                        if (debug.enabled) {
+                            int breakpoint = 0;
+                            ++breakpoint;
+                        }
+
+                        if (agent.state == AgentState.CLEANUP) {
+                            // Time to cleanup
+                            this.processor.Cleanup(ref atomAction, ref actionFilter, i, queryIndex);
+                            continue;
+                        }
+
+                        if (!atomAction.canExecute) {
+                            // The current atom action cannot execute yet
+                            // Or not yet time to execute
+                            continue;
+                        }
+
+                        ExecuteAction(ref atomAction, ref actionFilter, i, queryIndex);
+                    } finally {
+                        atomActions[i] = atomAction; // Modify
+                        filterActions[i] = actionFilter; // Modify
+                    }
                 }
             }
             
-            private void ExecuteNoData(in ArchetypeChunk chunk, int unfilteredChunkIndex, bool useEnabledMask, v128 chunkEnabledMask,
-                ref NativeArray<AtomAction> atomActions, ref NativeArray<TActionFilter> filterActions) {
+            private void ExecuteNoData(in ArchetypeChunk chunk, int baseEntityIndex, ref NativeArray<AtomAction> atomActions) {
                 TActionFilter defaultActionFilter = default; // This will be used if TActionFilter has no chunk (it's a tag component)
-                ChunkEntityEnumeratorWithQueryIndex enumerator = new(
-                    useEnabledMask, chunkEnabledMask, chunk.Count, ref this.chunkBaseEntityIndices, unfilteredChunkIndex);
-                while (enumerator.NextEntity(out int i, out int queryIndex)) {
+                for (int i = 0; i < chunk.Count; i++) {
+                    int queryIndex = baseEntityIndex + i;
                     AtomAction atomAction = atomActions[i];
                     GoapAgent agent = this.allAgents[atomAction.agentEntity];
                     DebugEntity debug = this.allDebugEntities[atomAction.agentEntity];
 
-                    if (debug.enabled) {
-                        int breakpoint = 0;
-                        ++breakpoint;
+                    try {
+                        if (debug.enabled) {
+                            int breakpoint = 0;
+                            ++breakpoint;
+                        }
+
+                        if (agent.state == AgentState.CLEANUP) {
+                            // Time to cleanup
+                            this.processor.Cleanup(ref atomAction, ref defaultActionFilter, i, queryIndex);
+                            continue;
+                        }
+
+                        if (!atomAction.canExecute) {
+                            // The current atom action cannot execute yet
+                            // Or not yet time to execute
+                            continue;
+                        }
+
+                        ExecuteAction(ref atomAction, ref defaultActionFilter, i, queryIndex);
+                    } finally {
+                        atomActions[i] = atomAction; // Modify
                     }
-
-                    if (agent.state == AgentState.CLEANUP) {
-                        // Time to cleanup
-                        Cleanup(ref atomAction, ref atomActions, ref filterActions, i, queryIndex);
-                        continue;
-                    }
-
-                    if (!atomAction.canExecute) {
-                        // The current atom action cannot execute yet
-                        // Or not yet time to execute
-                        continue;
-                    }
-
-                    ExecuteAction(ref atomAction, ref defaultActionFilter, i, queryIndex);
-
-                    atomActions[i] = atomAction; // Modify
                 }
-            }
-
-            private void Cleanup(ref AtomAction atomAction, ref NativeArray<AtomAction> atomActions, ref NativeArray<TActionFilter> filterActions, int chunkIndex, int queryIndex) {
-                if (this.isActionFilterHasArray) {
-                    TActionFilter actionFilter = filterActions[chunkIndex];
-                    this.processor.Cleanup(ref atomAction, ref actionFilter, chunkIndex, queryIndex);
-
-                    // Modify
-                    filterActions[chunkIndex] = actionFilter;
-                } else {
-                    // Filter action has no data. Only a tag. We pass default.
-                    TActionFilter actionFilter = default;
-                    this.processor.Cleanup(ref atomAction, ref actionFilter, chunkIndex, queryIndex);
-                }
-
-                // Modify
-                atomActions[chunkIndex] = atomAction;
             }
 
             private void ExecuteAction(ref AtomAction atomAction, ref TActionFilter actionFilter, int chunkIndex, int queryIndex) {

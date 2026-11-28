@@ -15,7 +15,7 @@ namespace CommonEcs.Goap {
         }
 
         protected override JobHandle OnUpdate(JobHandle inputDeps) {
-            ChangeStateJob changeStateJob = new ChangeStateJob() {
+            ChangeStateJob changeStateJob = new() {
                 agentType = GetComponentTypeHandle<GoapAgent>(), 
                 allPlanners = GetComponentLookup<GoapPlanner>()
             };
@@ -35,22 +35,24 @@ namespace CommonEcs.Goap {
                 for (int i = 0; i < agents.Length; ++i) {
                     GoapAgent agent = agents[i];
                     GoapPlanner planner = this.allPlanners[agent.plannerEntity];
-                    if (agent.state == AgentState.PLANNING && planner.state == PlanningState.SUCCESS) {
-                        // This means that planning has succeeded and agent can proceed to execute
-                        // actions
-                        agent.state = AgentState.EXECUTING;
-                        
-                        // Don't forget to reset this. It may retain the previous result of 
-                        // success or fail.
-                        agent.lastResult = GoapResult.RUNNING;
-                        
-                        // Also reset the variables needed for action execution
-                        agent.currentActionIndex = 0;
-                        agent.currentAtomActionIndex = 0;
-                        
-                        // Modify
-                        agents[i] = agent;
+                    if (agent.state != AgentState.PLANNING || planner.state != PlanningState.SUCCESS) {
+                        continue;
                     }
+
+                    // This means that planning has succeeded and agent can proceed to execute
+                    // actions
+                    agent.state = AgentState.EXECUTING;
+                        
+                    // Don't forget to reset this. It may retain the previous result of 
+                    // success or fail.
+                    agent.lastResult = GoapResult.RUNNING;
+                        
+                    // Also reset the variables needed for action execution
+                    agent.currentActionIndex = 0;
+                    agent.currentAtomActionIndex = 0;
+                        
+                    // Modify
+                    agents[i] = agent;
                 }
             }
         }

@@ -35,22 +35,33 @@ namespace CommonEcs.UtilityBrain {
             NativeArray<int> chunkBaseEntityIndices = this.query.CalculateBaseEntityIndexArrayAsync(
                 WorldUpdateAllocator, inputDeps, out JobHandle chunkBaseIndicesHandle);
             inputDeps = JobHandle.CombineDependencies(inputDeps, chunkBaseIndicesHandle);
-            
-            ComputeConsiderationsJob job = new() {
-                chunkBaseEntityIndices = chunkBaseEntityIndices,
-                considerationType = GetComponentTypeHandle<Consideration>(),
-                filterType = GetComponentTypeHandle<TComponent>(),
-                filterHasArray = !this.isFilterZeroSized, // Filter has array if it's not zero sized
-                processor = PrepareProcessor()
-            };
-            
-            JobHandle handle = this.ShouldScheduleParallel ? job.ScheduleParallel(this.query, inputDeps) : 
-                job.Schedule(this.query, inputDeps);
+
+            // Schedule the job depending on where the filter component has data or not
+            if (this.isFilterZeroSized) {
+                // The filter component has no data (like a tag component)
+                ComputeConsiderationsEmptyDataJob emptyDataJob = new() {
+                    chunkBaseEntityIndices = chunkBaseEntityIndices,
+                    considerationType = GetComponentTypeHandle<Consideration>(),
+                    processor = PrepareProcessor()
+                };
+                inputDeps = this.ShouldScheduleParallel ? emptyDataJob.ScheduleParallel(this.query, inputDeps) : 
+                    emptyDataJob.Schedule(this.query, inputDeps);
+            } else {
+                // Filter component has data
+                ComputeConsiderationsHasDataJob hasDataJob = new() {
+                    chunkBaseEntityIndices = chunkBaseEntityIndices,
+                    considerationType = GetComponentTypeHandle<Consideration>(),
+                    filterType = GetComponentTypeHandle<TComponent>(),
+                    processor = PrepareProcessor()
+                };
+                inputDeps = this.ShouldScheduleParallel ? hasDataJob.ScheduleParallel(this.query, inputDeps) : 
+                    hasDataJob.Schedule(this.query, inputDeps);
+            }
             
             // Don't forget to dispose
-            handle = chunkBaseEntityIndices.Dispose(handle);
+            inputDeps = chunkBaseEntityIndices.Dispose(inputDeps);
 
-            return handle;
+            return inputDeps;
         }
         
         /// <summary>
@@ -62,7 +73,7 @@ namespace CommonEcs.UtilityBrain {
         protected abstract TProcessor PrepareProcessor();
         
         [BurstCompile]
-        public struct ComputeConsiderationsJob : IJobChunk {
+        public struct ComputeConsiderationsHasDataJob : IJobChunk {
             [ReadOnly]
             public NativeArray<int> chunkBaseEntityIndices;
 
@@ -70,13 +81,40 @@ namespace CommonEcs.UtilityBrain {
 
             public ComponentTypeHandle<TComponent> filterType;
 
-            public bool filterHasArray;
             public TProcessor processor;
 
             public void Execute(in ArchetypeChunk chunk, int unfilteredChunkIndex, bool useEnabledMask, in v128 chunkEnabledMask) {
                 NativeArray<Consideration> considerations = chunk.GetNativeArray(ref this.considerationType);
                 
-                NativeArray<TComponent> filters = this.filterHasArray ? chunk.GetNativeArray(ref this.filterType) : default;
+                NativeArray<TComponent> filters = chunk.GetNativeArray(ref this.filterType);
+                
+                this.processor.BeforeChunkIteration(chunk);
+
+                ChunkEntityEnumeratorWithQueryIndex enumerator = new(
+                    useEnabledMask, chunkEnabledMask, chunk.Count, ref this.chunkBaseEntityIndices, unfilteredChunkIndex);
+                while (enumerator.NextEntity(out int i, out int queryIndex)) {
+                    Consideration consideration = considerations[i];
+                    TComponent filter = filters[i];
+                    consideration.value = this.processor.ComputeUtility(consideration.agentEntity, filter, i, queryIndex);
+                    
+                    // Modify
+                    considerations[i] = consideration;
+                }
+            }
+        }
+        
+        [BurstCompile]
+        public struct ComputeConsiderationsEmptyDataJob : IJobChunk {
+            [ReadOnly]
+            public NativeArray<int> chunkBaseEntityIndices;
+
+            public ComponentTypeHandle<Consideration> considerationType;
+            
+            public TProcessor processor;
+
+            public void Execute(in ArchetypeChunk chunk, int unfilteredChunkIndex, bool useEnabledMask, in v128 chunkEnabledMask) {
+                NativeArray<Consideration> considerations = chunk.GetNativeArray(ref this.considerationType);
+                
                 TComponent defaultFilter = default; // This will be used if TActionFilter has no chunk (it's a tag component)
                 
                 this.processor.BeforeChunkIteration(chunk);
@@ -86,15 +124,8 @@ namespace CommonEcs.UtilityBrain {
                 while (enumerator.NextEntity(out int i, out int queryIndex)) {
                     Consideration consideration = considerations[i];
                     
-                    // Compute the utility
-                    if (this.filterHasArray) {
-                        // Use filter component if it has data
-                        TComponent filter = filters[i];
-                        consideration.value = this.processor.ComputeUtility(consideration.agentEntity, filter, i, queryIndex);
-                    } else {
-                        // Filter has no component. Just use default data.
-                        consideration.value = this.processor.ComputeUtility(consideration.agentEntity, defaultFilter, i, queryIndex);
-                    }
+                    // Filter has no component. Just use default data.
+                    consideration.value = this.processor.ComputeUtility(consideration.agentEntity, defaultFilter, i, queryIndex);
                     
                     // Modify
                     considerations[i] = consideration;

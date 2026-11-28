@@ -2,28 +2,44 @@ using Unity.Burst;
 using Unity.Burst.Intrinsics;
 using Unity.Collections;
 using Unity.Entities;
-using Unity.Jobs;
 
 namespace CommonEcs.UtilityBrain {
     [UpdateInGroup(typeof(UtilityBrainSystemGroup))]
-    public partial class ResolveBestOptionSystem : JobSystemBase {
+    public partial struct ResolveBestOptionSystem : ISystem {
         private EntityQuery query;
 
-        protected override void OnCreate() {
+        private ComponentTypeHandle<UtilityBrain> brainType;
+        private ComponentTypeHandle<UtilityBrain.ShouldExecute> shouldExecuteType;
+        private BufferTypeHandle<UtilityValueWithOption> valueBufferType;
+        private ComponentLookup<DebugEntity> allDebug;
+
+        [BurstCompile]
+        public void OnCreate(ref SystemState state) {
             this.query = new EntityQueryBuilder(Allocator.Temp)
                 .WithAll<UtilityBrain>()
                 .WithAll<UtilityBrain.ShouldExecute>()
-                .Build(this);
+                .Build(ref state);
+
+            this.brainType = state.GetComponentTypeHandle<UtilityBrain>();
+            this.shouldExecuteType = state.GetComponentTypeHandle<UtilityBrain.ShouldExecute>();
+            this.valueBufferType = state.GetBufferTypeHandle<UtilityValueWithOption>(true);
+            this.allDebug = state.GetComponentLookup<DebugEntity>(true);
         }
 
-        protected override JobHandle OnUpdate(JobHandle inputDeps) {
+        [BurstCompile]
+        public void OnUpdate(ref SystemState state) {
+            this.brainType.Update(ref state);
+            this.shouldExecuteType.Update(ref state);
+            this.valueBufferType.Update(ref state);
+            this.allDebug.Update(ref state);
+
             ResolveBestOptionJob resolveBestOptionJob = new() {
-                brainType = GetComponentTypeHandle<UtilityBrain>(),
-                shouldExecuteType = GetComponentTypeHandle<UtilityBrain.ShouldExecute>(),
-                valueBufferType = GetBufferTypeHandle<UtilityValueWithOption>(true),
-                allDebug = GetComponentLookup<DebugEntity>(true)
+                brainType = this.brainType,
+                shouldExecuteType = this.shouldExecuteType,
+                valueBufferType = this.valueBufferType,
+                allDebug = this.allDebug
             };
-            return resolveBestOptionJob.ScheduleParallel(this.query, inputDeps);
+            state.Dependency = resolveBestOptionJob.ScheduleParallel(this.query, state.Dependency);
         }
         
         [BurstCompile]

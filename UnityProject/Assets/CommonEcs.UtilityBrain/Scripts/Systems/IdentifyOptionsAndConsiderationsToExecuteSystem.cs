@@ -32,8 +32,9 @@ namespace CommonEcs.UtilityBrain {
             JobHandle handle = identifyOptionsJob.ScheduleParallel(this.optionsQuery, inputDeps);
 
             IdentifyConsiderationsJob identifyConsiderationsJob = new() {
-                considerationType = GetComponentTypeHandle<Consideration>(),
-                allOptionShouldExecute = GetComponentLookup<UtilityOption.ShouldExecute>()
+                considerationType = GetComponentTypeHandle<Consideration>(true),
+                shouldExecuteType = GetComponentTypeHandle<Consideration.ShouldExecute>(),
+                allOptionShouldExecute = GetComponentLookup<UtilityOption.ShouldExecute>(true)
             };
             handle = identifyConsiderationsJob.ScheduleParallel(this.considerationsQuery, handle);
             
@@ -64,7 +65,10 @@ namespace CommonEcs.UtilityBrain {
 
         [BurstCompile]
         private struct IdentifyConsiderationsJob : IJobChunk {
+            [ReadOnly]
             public ComponentTypeHandle<Consideration> considerationType;
+
+            public ComponentTypeHandle<Consideration.ShouldExecute> shouldExecuteType;
 
             [ReadOnly]
             public ComponentLookup<UtilityOption.ShouldExecute> allOptionShouldExecute;
@@ -75,10 +79,8 @@ namespace CommonEcs.UtilityBrain {
                 ChunkEntityEnumerator enumerator = new(useEnabledMask, chunkEnabledMask, chunk.Count);
                 while (enumerator.NextEntityIndex(out int i)) {
                     Consideration consideration = considerations[i];
-                    consideration.shouldExecute = this.allOptionShouldExecute.IsComponentEnabled(consideration.optionEntity);
-                    
-                    // Modify
-                    considerations[i] = consideration;
+                    bool shouldExecute = this.allOptionShouldExecute.IsComponentEnabled(consideration.optionEntity);
+                    chunk.SetComponentEnabled(ref this.shouldExecuteType, i, shouldExecute);
                 }
             }
         }

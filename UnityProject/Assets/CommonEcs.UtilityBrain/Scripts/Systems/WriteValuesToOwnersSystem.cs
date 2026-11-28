@@ -26,6 +26,7 @@ namespace CommonEcs.UtilityBrain {
         public void OnCreate(ref SystemState state) {
             this.considerationsQuery = new EntityQueryBuilder(Allocator.Temp)
                 .WithAll<Consideration>()
+                .WithAll<Consideration.ShouldExecute>()
                 .Build(ref state);
             
             this.optionsQuery = new EntityQueryBuilder(Allocator.Temp)
@@ -87,13 +88,8 @@ namespace CommonEcs.UtilityBrain {
 
                 ChunkEntityEnumerator enumerator = new(useEnabledMask, chunkEnabledMask, chunk.Count);
                 while (enumerator.NextEntityIndex(out int i)) {
-                    Consideration consideration = considerations[i];
-                    if (!consideration.shouldExecute) {
-                        // Did not execute. No need to write value.
-                        continue;
-                    }
-                    
                     // Set the value
+                    Consideration consideration = considerations[i];
                     DynamicBuffer<UtilityValue> valueList = this.allValueLists[consideration.optionEntity];
                     valueList[consideration.optionIndex] = consideration.value;
                 }

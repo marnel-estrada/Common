@@ -22,8 +22,10 @@ namespace CommonEcs.UtilityBrain {
 
         public override void Init(ref EntityManager entityManager) {
             base.Init(ref entityManager);
-            this.archetype = entityManager.CreateArchetype(typeof(Consideration), 
-                typeof(BooleanConsiderationValues), typeof(T));
+            this.archetype = entityManager.CreateArchetype(typeof(Consideration),
+                typeof(Consideration.ShouldExecute),
+                typeof(BooleanConsiderationValues), 
+                typeof(T));
         }
 
         public override Entity Prepare(ref EntityManager entityManager, in Entity agentEntity, in Entity optionEntity, int optionIndex,

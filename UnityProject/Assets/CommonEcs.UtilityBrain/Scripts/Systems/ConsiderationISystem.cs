@@ -28,6 +28,7 @@ namespace CommonEcs.UtilityBrain {
         public void OnCreate(ref SystemState state) {
             this.query = new EntityQueryBuilder(Allocator.Temp)
                 .WithAll<Consideration>()
+                .WithAll<Consideration.ShouldExecute>()
                 .WithAll<TComponent>()
                 .Build(ref state);
             this.isFilterZeroSized = TypeManager.GetTypeInfo(TypeManager.GetTypeIndex<TComponent>()).IsZeroSized;
@@ -95,11 +96,7 @@ namespace CommonEcs.UtilityBrain {
                     useEnabledMask, chunkEnabledMask, chunk.Count, ref this.chunkBaseEntityIndices, unfilteredChunkIndex);
                 while (enumerator.NextEntity(out int i, out int queryIndex)) {
                     Consideration consideration = considerations[i];
-                    if (!consideration.shouldExecute) {
-                        // Not time to execute yet
-                        continue;
-                    }
-
+                    
                     // Compute the utility
                     if (this.filterHasArray) {
                         // Use filter component if it has data

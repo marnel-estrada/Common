@@ -11,7 +11,9 @@ namespace CommonEcs.UtilityBrain {
         }
 
         protected virtual EntityArchetype CreateArchetype(ref EntityManager entityManager) {
-            return entityManager.CreateArchetype(typeof(Consideration), typeof(T));
+            return entityManager.CreateArchetype(typeof(Consideration),
+                typeof(Consideration.ShouldExecute),
+                typeof(T));
         }
 
         public override Entity Prepare(ref EntityManager entityManager, in Entity agentEntity, in Entity optionEntity, 

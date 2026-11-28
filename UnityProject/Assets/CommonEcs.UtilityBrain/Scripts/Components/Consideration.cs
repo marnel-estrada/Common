@@ -19,14 +19,14 @@ namespace CommonEcs.UtilityBrain {
         // utility value upon processing.
         public readonly int optionIndex;
 
-        // Note all consideration execute all the time
-        // This will be replaced by enable/disable component when it it available.
-        public bool shouldExecute;
-
         public Consideration(in Entity agentEntity, in Entity optionEntity, int optionIndex) : this() {
             this.agentEntity = agentEntity;
             this.optionEntity = optionEntity;
             this.optionIndex = optionIndex;
+        }
+
+        // Marks the consideration as "should execute"
+        public readonly struct ShouldExecute : IComponentData, IEnableableComponent {
         }
     }
 }

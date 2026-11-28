@@ -17,10 +17,6 @@ namespace CommonEcs.UtilityBrain {
         // contains the value for each option.
         public readonly int brainIndex;
 
-        // Not all options should execute. They only execute when this is true.
-        // This will be replaced by enable/disable component when it it available.
-        public bool shouldExecute;
-
         public UtilityOption(OptionId id, in Entity utilityBrainEntity, int brainIndex) : this() {
             this.id = id;
             this.utilityBrainEntity = utilityBrainEntity;
@@ -33,6 +29,10 @@ namespace CommonEcs.UtilityBrain {
 
         public UtilityOption(in FixedString64Bytes textId, in Entity utilityBrainEntity, int brainIndex) : this(
             textId.GetHashCode(), utilityBrainEntity, brainIndex) {
+        }
+        
+        // Marks the option that it should execute
+        public struct ShouldExecute : IComponentData, IEnableableComponent {
         }
     }
 }

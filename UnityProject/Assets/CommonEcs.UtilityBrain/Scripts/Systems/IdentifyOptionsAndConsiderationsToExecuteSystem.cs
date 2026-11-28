@@ -15,43 +15,49 @@ namespace CommonEcs.UtilityBrain {
         private EntityQuery considerationsQuery;
 
         protected override void OnCreate() {
-            this.optionsQuery = GetEntityQuery(typeof(UtilityOption));
+            this.optionsQuery = new EntityQueryBuilder(Allocator.Temp)
+                .WithAll<UtilityOption>()
+                .WithPresent<UtilityOption.ShouldExecute>()
+                .Build(this);
+            
             this.considerationsQuery = GetEntityQuery(typeof(Consideration));
         }
 
         protected override JobHandle OnUpdate(JobHandle inputDeps) {
             IdentifyOptionsJob identifyOptionsJob = new() {
-                optionType = GetComponentTypeHandle<UtilityOption>(), 
-                allBrains = GetComponentLookup<UtilityBrain>()
+                optionType = GetComponentTypeHandle<UtilityOption>(true), 
+                optionShouldExecuteType = GetComponentTypeHandle<UtilityOption.ShouldExecute>(),
+                allBrainShouldExecute = GetComponentLookup<UtilityBrain.ShouldExecute>(true)
             };
             JobHandle handle = identifyOptionsJob.ScheduleParallel(this.optionsQuery, inputDeps);
 
             IdentifyConsiderationsJob identifyConsiderationsJob = new() {
                 considerationType = GetComponentTypeHandle<Consideration>(),
-                allOptions = GetComponentLookup<UtilityOption>()
+                allOptionShouldExecute = GetComponentLookup<UtilityOption.ShouldExecute>()
             };
             handle = identifyConsiderationsJob.ScheduleParallel(this.considerationsQuery, handle);
             
             return handle;
         }
-        
+
         [BurstCompile]
         private struct IdentifyOptionsJob : IJobChunk {
+            [ReadOnly]
             public ComponentTypeHandle<UtilityOption> optionType;
+            
+            public ComponentTypeHandle<UtilityOption.ShouldExecute> optionShouldExecuteType;
 
             [ReadOnly]
-            public ComponentLookup<UtilityBrain> allBrains;
+            public ComponentLookup<UtilityBrain.ShouldExecute> allBrainShouldExecute;
 
             public void Execute(in ArchetypeChunk chunk, int unfilteredChunkIndex, bool useEnabledMask, in v128 chunkEnabledMask) {
                 NativeArray<UtilityOption> options = chunk.GetNativeArray(ref this.optionType);
-
-                ChunkEntityEnumerator enumerator = new(useEnabledMask, chunkEnabledMask, chunk.Count);
-                while (enumerator.NextEntityIndex(out int i)) {
+                
+                DotsAssert.IsFalse(useEnabledMask);
+                for (int i = 0; i < chunk.Count; i++) {
                     UtilityOption option = options[i];
-                    option.shouldExecute = this.allBrains[option.utilityBrainEntity].shouldExecute;
-                    
-                    // Modify
-                    options[i] = option;
+                    bool brainShouldExecute = this.allBrainShouldExecute.IsComponentEnabled(option.utilityBrainEntity);
+                    chunk.SetComponentEnabled(ref this.optionShouldExecuteType, i, brainShouldExecute);
                 }
             }
         }
@@ -61,7 +67,7 @@ namespace CommonEcs.UtilityBrain {
             public ComponentTypeHandle<Consideration> considerationType;
 
             [ReadOnly]
-            public ComponentLookup<UtilityOption> allOptions;
+            public ComponentLookup<UtilityOption.ShouldExecute> allOptionShouldExecute;
 
             public void Execute(in ArchetypeChunk chunk, int unfilteredChunkIndex, bool useEnabledMask, in v128 chunkEnabledMask) {
                 NativeArray<Consideration> considerations = chunk.GetNativeArray(ref this.considerationType);
@@ -69,7 +75,7 @@ namespace CommonEcs.UtilityBrain {
                 ChunkEntityEnumerator enumerator = new(useEnabledMask, chunkEnabledMask, chunk.Count);
                 while (enumerator.NextEntityIndex(out int i)) {
                     Consideration consideration = considerations[i];
-                    consideration.shouldExecute = this.allOptions[consideration.optionEntity].shouldExecute;
+                    consideration.shouldExecute = this.allOptionShouldExecute.IsComponentEnabled(consideration.optionEntity);
                     
                     // Modify
                     considerations[i] = consideration;

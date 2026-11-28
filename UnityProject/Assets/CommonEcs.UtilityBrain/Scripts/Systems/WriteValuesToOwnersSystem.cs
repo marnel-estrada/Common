@@ -30,6 +30,7 @@ namespace CommonEcs.UtilityBrain {
             
             this.optionsQuery = new EntityQueryBuilder(Allocator.Temp)
                 .WithAll<UtilityOption>()
+                .WithAll<UtilityOption.ShouldExecute>()
                 .Build(ref state);
 
             this.entityType = state.GetEntityTypeHandle();
@@ -116,11 +117,6 @@ namespace CommonEcs.UtilityBrain {
                 ChunkEntityEnumerator enumerator = new(useEnabledMask, chunkEnabledMask, chunk.Count);
                 while (enumerator.NextEntityIndex(out int i)) {
                     UtilityOption option = options[i];
-                    if (!option.shouldExecute) {
-                        // Not being executed. No need to continue.
-                        continue;
-                    }
-                    
                     DynamicBuffer<UtilityValue> considerationValues = considerationValuesList[i];
                     option.value = ComputeOptionValue(considerationValues);
                     
@@ -184,11 +180,6 @@ namespace CommonEcs.UtilityBrain {
                 ChunkEntityEnumerator enumerator = new(useEnabledMask, chunkEnabledMask, chunk.Count);
                 while (enumerator.NextEntityIndex(out int i)) {
                     UtilityOption option = options[i];
-                    if (!option.shouldExecute) {
-                        // Did not execute. No need to write value.
-                        continue;
-                    }
-
                     Entity optionEntity = entities[i];
 
                     // Write the value

@@ -10,14 +10,18 @@ namespace CommonEcs.UtilityBrain {
         private EntityQuery query;
 
         protected override void OnCreate() {
-            this.query = GetEntityQuery(typeof(UtilityBrain));
+            this.query = new EntityQueryBuilder(Allocator.Temp)
+                .WithAll<UtilityBrain>()
+                .WithAll<UtilityBrain.ShouldExecute>()
+                .Build(this);
         }
 
         protected override JobHandle OnUpdate(JobHandle inputDeps) {
             ResolveBestOptionJob resolveBestOptionJob = new() {
                 brainType = GetComponentTypeHandle<UtilityBrain>(),
-                valueBufferType = GetBufferTypeHandle<UtilityValueWithOption>(),
-                allDebug = GetComponentLookup<DebugEntity>()
+                shouldExecuteType = GetComponentTypeHandle<UtilityBrain.ShouldExecute>(),
+                valueBufferType = GetBufferTypeHandle<UtilityValueWithOption>(true),
+                allDebug = GetComponentLookup<DebugEntity>(true)
             };
             return resolveBestOptionJob.ScheduleParallel(this.query, inputDeps);
         }
@@ -25,6 +29,7 @@ namespace CommonEcs.UtilityBrain {
         [BurstCompile]
         private struct ResolveBestOptionJob : IJobChunk {
             public ComponentTypeHandle<UtilityBrain> brainType;
+            public ComponentTypeHandle<UtilityBrain.ShouldExecute> shouldExecuteType;
             
             [ReadOnly]
             public BufferTypeHandle<UtilityValueWithOption> valueBufferType;
@@ -35,14 +40,10 @@ namespace CommonEcs.UtilityBrain {
             public void Execute(in ArchetypeChunk chunk, int unfilteredChunkIndex, bool useEnabledMask, in v128 chunkEnabledMask) {
                 NativeArray<UtilityBrain> brains = chunk.GetNativeArray(ref this.brainType);
                 BufferAccessor<UtilityValueWithOption> valuesList = chunk.GetBufferAccessor(ref this.valueBufferType);
-                
-                DotsAssert.IsFalse(useEnabledMask);
-                for (int i = 0; i < chunk.Count; i++) {
+
+                ChunkEntityEnumerator enumerator = new(useEnabledMask, chunkEnabledMask, chunk.Count);
+                while (enumerator.NextEntityIndex(out int i)) {
                     UtilityBrain brain = brains[i];
-                    if (!brain.shouldExecute) {
-                        // It did not execute. Skip.
-                        continue;
-                    }
 
                     if (this.allDebug[brain.agentEntity].enabled) {
                         int breakpoint = 0;
@@ -52,12 +53,12 @@ namespace CommonEcs.UtilityBrain {
                     DynamicBuffer<UtilityValueWithOption> values = valuesList[i];
                     brain.currentBestOption = ResolveBestOption(values);
                     
-                    // We also reset shouldExecute here as the best option is already resolved
-                    brain.shouldExecute = false;
-                    
                     // Modify
                     brains[i] = brain;
                 }
+                
+                // We also reset ShouldExecute here as the best option is already resolved
+                chunk.SetComponentEnabledForAll(ref this.shouldExecuteType, false);
             }
 
             // Note here that we don't need to sort the values if we just want the best option

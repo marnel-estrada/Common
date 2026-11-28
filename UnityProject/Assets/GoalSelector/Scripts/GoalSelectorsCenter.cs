@@ -38,14 +38,19 @@ namespace GoalSelector {
             // Prepare the archetypes
             EntityManager entityManager = World.DefaultGameObjectInjectionWorld.EntityManager;
             this.brainArchetype = entityManager.CreateArchetype(typeof(UtilityBrain),
-                typeof(UtilityValueWithOption), typeof(LinkedEntityGroup));
+                typeof(UtilityValueWithOption), 
+                typeof(LinkedEntityGroup),
+                typeof(UtilityBrain.ShouldExecute));
 
             // Note here that GoalCondition is the custom data that will be need to set the main goal
             // unto its associated GoapAgent
             // We added LinkedEntityGroup here for the name
             this.optionArchetype = entityManager.CreateArchetype(typeof(UtilityOption),
-                typeof(NameReference), typeof(GoalCondition), typeof(UtilityValue),
-                typeof(LinkedEntityGroup));
+                typeof(NameReference), 
+                typeof(GoalCondition), 
+                typeof(UtilityValue),
+                typeof(LinkedEntityGroup),
+                typeof(UtilityOption.ShouldExecute));
 
             Parse(ref entityManager);
         }
@@ -168,7 +173,8 @@ namespace GoalSelector {
             Entity brainEntity = entityManager.CreateEntity(this.brainArchetype);
 
             // Note here that we pass true so that UtilityBrain will execute upon creation
-            entityManager.SetComponentData(brainEntity, new UtilityBrain(agent, true));
+            entityManager.SetComponentData(brainEntity, new UtilityBrain(agent));
+            entityManager.SetComponentEnabled<UtilityBrain.ShouldExecute>(brainEntity, true);
 
             // Prepare enough slots of UtilityValueWithOption
             DynamicBuffer<UtilityValueWithOption> brainValueList = entityManager.GetBuffer<UtilityValueWithOption>(brainEntity);

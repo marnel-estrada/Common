@@ -79,8 +79,8 @@ namespace CommonEcs.Goap {
                 BufferAccessor<ResolvedAction> resolvedActionBuffers = chunk.GetBufferAccessor(ref this.resolvedActionType);
                 BufferAccessor<ConditionValueMap.Entry> buckets = chunk.GetBufferAccessor(ref this.bucketType);
 
-                ChunkEntityEnumerator enumerator = new(useEnabledMask, chunkEnabledMask, chunk.Count);
-                while (enumerator.NextEntityIndex(out int i)) {
+                DotsAssert.IsFalse(useEnabledMask);
+                for (int i = 0; i < chunk.Count; i++) {
                     GoapPlanner planner = planners[i];
                     if (planner.state != PlanningState.RESOLVING_ACTIONS) {
                         // No need to continue if planner is no longer resolving actions

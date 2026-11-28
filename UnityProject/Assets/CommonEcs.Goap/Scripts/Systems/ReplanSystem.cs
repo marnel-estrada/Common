@@ -53,8 +53,8 @@ namespace CommonEcs.Goap {
             public void Execute(in ArchetypeChunk chunk, int unfilteredChunkIndex, bool useEnabledMask, in v128 chunkEnabledMask) {
                 NativeArray<AtomAction> actions = chunk.GetNativeArray(ref this.atomActionType);
 
-                ChunkEntityEnumerator enumerator = new(useEnabledMask, chunkEnabledMask, chunk.Count);
-                while (enumerator.NextEntityIndex(out int i)) {
+                DotsAssert.IsFalse(useEnabledMask);
+                for (int i = 0; i < chunk.Count; i++) {
                     AtomAction action = actions[i];
                     GoapAgent agent = this.allAgents[action.agentEntity];
                     if (!agent.replanRequested) {
@@ -84,8 +84,8 @@ namespace CommonEcs.Goap {
             public void Execute(in ArchetypeChunk chunk, int unfilteredChunkIndex, bool useEnabledMask, in v128 chunkEnabledMask) {
                 NativeArray<GoapPlanner> planners = chunk.GetNativeArray(ref this.plannerType);
 
-                ChunkEntityEnumerator enumerator = new(useEnabledMask, chunkEnabledMask, chunk.Count);
-                while (enumerator.NextEntityIndex(out int i)) {
+                DotsAssert.IsFalse(useEnabledMask);
+                for (int i = 0; i < chunk.Count; i++) {
                     GoapPlanner planner = planners[i];
                     GoapAgent agent = this.allAgents[planner.agentEntity];
                     if (!agent.replanRequested) {
@@ -109,8 +109,8 @@ namespace CommonEcs.Goap {
             public void Execute(in ArchetypeChunk chunk, int unfilteredChunkIndex, bool useEnabledMask, in v128 chunkEnabledMask) {
                 NativeArray<GoapAgent> agents = chunk.GetNativeArray(ref this.agentType);
 
-                ChunkEntityEnumerator enumerator = new(useEnabledMask, chunkEnabledMask, chunk.Count);
-                while (enumerator.NextEntityIndex(out int i)) {
+                DotsAssert.IsFalse(useEnabledMask);
+                for (int i = 0; i < chunk.Count; i++) {
                     GoapAgent agent = agents[i];
                     if (!agent.replanRequested) {
                         continue;

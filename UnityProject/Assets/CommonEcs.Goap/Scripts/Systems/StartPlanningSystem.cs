@@ -50,8 +50,8 @@ namespace CommonEcs.Goap {
                 BufferAccessor<ConditionValueMap.Entry> buckets = 
                     chunk.GetBufferAccessor(ref this.bucketType);
 
-                ChunkEntityEnumerator enumerator = new(useEnabledMask, chunkEnabledMask, chunk.Count);
-                while(enumerator.NextEntityIndex(out int i)) {
+                DotsAssert.IsFalse(useEnabledMask);
+                for (int i = 0; i < chunk.Count; i++) {
                     GoapPlanner planner = planners[i];
                     
                     GoapAgent agent = this.allAgents[planner.agentEntity];

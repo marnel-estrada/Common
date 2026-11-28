@@ -28,8 +28,8 @@ namespace CommonEcs.Goap {
             NativeArray<Entity> entities = chunk.GetNativeArray(this.entityType);
             NativeArray<AtomAction> atomActions = chunk.GetNativeArray(ref this.atomActionType);
 
-            ChunkEntityEnumerator enumerator = new(useEnabledMask, chunkEnabledMask, chunk.Count);
-            while (enumerator.NextEntityIndex(out int i)) {
+            DotsAssert.IsFalse(useEnabledMask);
+            for (int i = 0; i < chunk.Count; i++) {
                 AtomAction atomAction = atomActions[i];
                 GoapAgent agent = this.allAgents[atomAction.agentEntity];
                 

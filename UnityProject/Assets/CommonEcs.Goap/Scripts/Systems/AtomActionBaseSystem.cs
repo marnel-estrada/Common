@@ -120,11 +120,21 @@ namespace CommonEcs.Goap {
             public void Execute(in ArchetypeChunk chunk, int unfilteredChunkIndex, bool useEnabledMask, in v128 chunkEnabledMask) {
                 NativeArray<AtomAction> atomActions = chunk.GetNativeArray(ref this.atomActionType);
 
-                NativeArray<TActionFilter> filterActions = this.isActionFilterHasArray ? chunk.GetNativeArray(ref this.actionFilterType) : default;
-                TActionFilter defaultActionFilter = default; // This will be used if TActionFilter has no chunk (it's a tag component)
+                NativeArray<TActionFilter> filterActions = this.isActionFilterHasArray 
+                    ? chunk.GetNativeArray(ref this.actionFilterType) 
+                    : default;
 
                 this.processor.BeforeChunkIteration(chunk);
-                
+
+                if (this.isActionFilterHasArray) {
+                    ExecuteHasData(chunk, unfilteredChunkIndex, useEnabledMask, chunkEnabledMask, ref atomActions, ref filterActions);
+                } else {
+                    ExecuteNoData(chunk, unfilteredChunkIndex, useEnabledMask, chunkEnabledMask, ref atomActions, ref filterActions);
+                }
+            }
+
+            private void ExecuteHasData(in ArchetypeChunk chunk, int unfilteredChunkIndex, bool useEnabledMask, v128 chunkEnabledMask,
+                ref NativeArray<AtomAction> atomActions, ref NativeArray<TActionFilter> filterActions) {
                 ChunkEntityEnumeratorWithQueryIndex enumerator = new(
                     useEnabledMask, chunkEnabledMask, chunk.Count, ref this.chunkBaseEntityIndices, unfilteredChunkIndex);
                 while (enumerator.NextEntity(out int i, out int queryIndex)) {
@@ -149,15 +159,42 @@ namespace CommonEcs.Goap {
                         continue;
                     }
 
-                    if (this.isActionFilterHasArray) {
-                        TActionFilter actionFilter = filterActions[i];
-                        ExecuteAction(ref atomAction, ref actionFilter, i, queryIndex);
-                        filterActions[i] = actionFilter; // Modify
-                    } else {
-                        // There's no array for the TActionFilter. It must be a tag component.
-                        // Use a default filter component
-                        ExecuteAction(ref atomAction, ref defaultActionFilter, i, queryIndex);
+                    TActionFilter actionFilter = filterActions[i];
+                    ExecuteAction(ref atomAction, ref actionFilter, i, queryIndex);
+                    filterActions[i] = actionFilter; // Modify
+
+                    atomActions[i] = atomAction; // Modify
+                }
+            }
+            
+            private void ExecuteNoData(in ArchetypeChunk chunk, int unfilteredChunkIndex, bool useEnabledMask, v128 chunkEnabledMask,
+                ref NativeArray<AtomAction> atomActions, ref NativeArray<TActionFilter> filterActions) {
+                TActionFilter defaultActionFilter = default; // This will be used if TActionFilter has no chunk (it's a tag component)
+                ChunkEntityEnumeratorWithQueryIndex enumerator = new(
+                    useEnabledMask, chunkEnabledMask, chunk.Count, ref this.chunkBaseEntityIndices, unfilteredChunkIndex);
+                while (enumerator.NextEntity(out int i, out int queryIndex)) {
+                    AtomAction atomAction = atomActions[i];
+                    GoapAgent agent = this.allAgents[atomAction.agentEntity];
+                    DebugEntity debug = this.allDebugEntities[atomAction.agentEntity];
+
+                    if (debug.enabled) {
+                        int breakpoint = 0;
+                        ++breakpoint;
                     }
+
+                    if (agent.state == AgentState.CLEANUP) {
+                        // Time to cleanup
+                        Cleanup(ref atomAction, ref atomActions, ref filterActions, i, queryIndex);
+                        continue;
+                    }
+
+                    if (!atomAction.canExecute) {
+                        // The current atom action cannot execute yet
+                        // Or not yet time to execute
+                        continue;
+                    }
+
+                    ExecuteAction(ref atomAction, ref defaultActionFilter, i, queryIndex);
 
                     atomActions[i] = atomAction; // Modify
                 }

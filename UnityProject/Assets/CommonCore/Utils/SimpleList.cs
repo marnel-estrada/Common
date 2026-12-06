@@ -225,11 +225,7 @@ namespace Common {
         /// <summary>
         /// Can be used for faster access (prevent method overhead)
         /// </summary>
-        public T[] Buffer {
-            get {
-                return this.buffer;
-            }
-        }
+        public T[] Buffer => this.buffer;
 
         /**
 		 * Returns whether or not the list is empty.
@@ -269,11 +265,8 @@ namespace Common {
             return -1;
         }
 
-        public ReadOnlySimpleList<T> AsReadOnly {
-            get {
-                // Note this is not garbage as ReadOnlySimpleList is a struct
-                return new ReadOnlySimpleList<T>(this);
-            }
-        }
+        public ReadOnlySimpleList<T> AsReadOnly =>
+            // Note this is not garbage as ReadOnlySimpleList is a struct
+            new(this);
     }
 }

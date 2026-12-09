@@ -2,7 +2,6 @@ using Unity.Burst;
 using Unity.Burst.Intrinsics;
 using Unity.Collections;
 using Unity.Entities;
-using Unity.Jobs;
 
 namespace CommonEcs.Goap {
     /// <summary>
@@ -12,29 +11,46 @@ namespace CommonEcs.Goap {
     /// </summary>
     [UpdateInGroup(typeof(GoapSystemGroup))]
     [UpdateAfter(typeof(IdentifyConditionsToResolveSystem))]
-    public partial class EndConditionResolversSystem : JobSystemBase {
+    public partial struct EndConditionResolversSystem : ISystem {
         private EntityQuery resolversQuery;
         private EntityQuery plannersQuery;
 
-        protected override void OnCreate() {
-            this.resolversQuery = GetEntityQuery(typeof(ConditionResolver));
-            this.plannersQuery = GetEntityQuery(typeof(GoapPlanner));
+        private ComponentTypeHandle<ConditionResolver> resolverType;
+        private ComponentTypeHandle<GoapPlanner> plannerType;
+        private BufferLookup<ConditionValueMap.Entry> allBuckets;
+
+        [BurstCompile]
+        public void OnCreate(ref SystemState state) {
+            this.resolversQuery = new EntityQueryBuilder(Allocator.Temp)
+                .WithAll<ConditionResolver>()
+                .Build(ref state);
+
+            this.plannersQuery = new EntityQueryBuilder(Allocator.Temp)
+                .WithAllRW<GoapPlanner>()
+                .Build(ref state);
+
+            this.resolverType = state.GetComponentTypeHandle<ConditionResolver>(true);
+            this.plannerType = state.GetComponentTypeHandle<GoapPlanner>();
+            this.allBuckets = state.GetBufferLookup<ConditionValueMap.Entry>();
         }
 
-        protected override JobHandle OnUpdate(JobHandle inputDeps) {
+        [BurstCompile]
+        public void OnUpdate(ref SystemState state) {
+            this.resolverType.Update(ref state);
+            this.plannerType.Update(ref state);
+            this.allBuckets.Update(ref state);
+
             // This can run in parallel
             SetResultsToPlannerBucketJob setResultsJob = new() {
-                resolverType = GetComponentTypeHandle<ConditionResolver>(),
-                allBuckets = GetBufferLookup<ConditionValueMap.Entry>()
+                resolverType = this.resolverType,
+                allBuckets = this.allBuckets
             };
-            JobHandle handle = setResultsJob.ScheduleParallel(this.resolversQuery, inputDeps);
+            state.Dependency = setResultsJob.ScheduleParallel(this.resolversQuery, state.Dependency);
 
             SetPlannerToResolvingActionsJob setToResolvingActionsJob = new() {
-                plannerType = GetComponentTypeHandle<GoapPlanner>()
+                plannerType = this.plannerType
             };
-            handle = setToResolvingActionsJob.ScheduleParallel(this.plannersQuery, handle);
-
-            return handle;
+            state.Dependency = setToResolvingActionsJob.ScheduleParallel(this.plannersQuery, state.Dependency);
         }
 
         [BurstCompile]

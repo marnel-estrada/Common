@@ -2,39 +2,64 @@ using Unity.Burst;
 using Unity.Burst.Intrinsics;
 using Unity.Collections;
 using Unity.Entities;
-using Unity.Jobs;
 using UnityEngine;
 
 namespace CommonEcs.Goap {
     [UpdateInGroup(typeof(GoapSystemGroup))]
     [UpdateAfter(typeof(ReplanSystem))]
-    public partial class StartPlanningSystem : JobSystemBase {
+    public partial struct StartPlanningSystem : ISystem {
         private EntityQuery plannerQuery;
         private EntityQuery agentsQuery;
 
-        protected override void OnCreate() {
-            this.plannerQuery = GetEntityQuery(typeof(GoapPlanner),
-                typeof(ConditionValueMap.Entry));
+        private ComponentTypeHandle<GoapPlanner> plannerType;
+        private BufferTypeHandle<ConditionValueMap.Entry> bucketType;
+        private ComponentLookup<GoapAgent> allAgents;
 
-            this.agentsQuery = GetEntityQuery(typeof(GoapAgent));
+        private EntityTypeHandle entityType;
+        private ComponentTypeHandle<GoapAgent> agentType;
+        private ComponentTypeHandle<DebugEntity> debugEntityType;
+
+        [BurstCompile]
+        public void OnCreate(ref SystemState state) {
+            this.plannerQuery = new EntityQueryBuilder(Allocator.Temp)
+                .WithAllRW<GoapPlanner, ConditionValueMap.Entry>()
+                .Build(ref state);
+
+            this.agentsQuery = new EntityQueryBuilder(Allocator.Temp)
+                .WithAllRW<GoapAgent>()
+                .Build(ref state);
+
+            this.plannerType = state.GetComponentTypeHandle<GoapPlanner>();
+            this.bucketType = state.GetBufferTypeHandle<ConditionValueMap.Entry>();
+            this.allAgents = state.GetComponentLookup<GoapAgent>(true);
+
+            this.entityType = state.GetEntityTypeHandle();
+            this.agentType = state.GetComponentTypeHandle<GoapAgent>();
+            this.debugEntityType = state.GetComponentTypeHandle<DebugEntity>(true);
         }
 
-        protected override JobHandle OnUpdate(JobHandle inputDeps) {
+        [BurstCompile]
+        public void OnUpdate(ref SystemState state) {
+            this.plannerType.Update(ref state);
+            this.bucketType.Update(ref state);
+            this.allAgents.Update(ref state);
+            this.entityType.Update(ref state);
+            this.agentType.Update(ref state);
+            this.debugEntityType.Update(ref state);
+
             StartPlanningJob startPlanningJob = new() {
-                plannerType = GetComponentTypeHandle<GoapPlanner>(),
-                bucketType = GetBufferTypeHandle<ConditionValueMap.Entry>(),
-                allAgents = GetComponentLookup<GoapAgent>()
+                plannerType = this.plannerType,
+                bucketType = this.bucketType,
+                allAgents = this.allAgents
             };
-            inputDeps = startPlanningJob.ScheduleParallel(this.plannerQuery, inputDeps);
+            state.Dependency = startPlanningJob.ScheduleParallel(this.plannerQuery, state.Dependency);
 
             SetIdleAgentsWithGoalsToPlanningJob setToPlanningJob = new() {
-                entityType = GetEntityTypeHandle(),
-                agentType = GetComponentTypeHandle<GoapAgent>(),
-                debugEntityType = GetComponentTypeHandle<DebugEntity>()
+                entityType = this.entityType,
+                agentType = this.agentType,
+                debugEntityType = this.debugEntityType
             };
-            inputDeps = setToPlanningJob.ScheduleParallel(this.agentsQuery, inputDeps);
-
-            return inputDeps;
+            state.Dependency = setToPlanningJob.ScheduleParallel(this.agentsQuery, state.Dependency);
         }
 
         [BurstCompile]

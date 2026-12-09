@@ -6,46 +6,67 @@ using Unity.Jobs;
 
 namespace CommonEcs.Goap {
     [UpdateInGroup(typeof(GoapSystemGroup))]
-    public partial class ReplanSystem : JobSystemBase {
+    public partial struct ReplanSystem : ISystem {
         private EntityQuery atomActionsQuery;
         private EntityQuery plannersQuery;
         private EntityQuery agentsQuery;
 
-        protected override void OnCreate() {
+        private ComponentTypeHandle<AtomAction> atomActionType;
+        private ComponentTypeHandle<AtomAction.CanExecute> canExecuteType;
+        private ComponentTypeHandle<GoapPlanner> plannerType;
+        private ComponentTypeHandle<GoapAgent> agentType;
+        private ComponentLookup<GoapAgent> allAgents;
+
+        [BurstCompile]
+        public void OnCreate(ref SystemState state) {
             this.atomActionsQuery = new EntityQueryBuilder(Allocator.Temp)
                 .WithAllRW<AtomAction>()
                 .WithPresentRW<AtomAction.CanExecute>()
-                .Build(this);
-            
-            this.plannersQuery = GetEntityQuery(typeof(GoapPlanner));
-            this.agentsQuery = GetEntityQuery(typeof(GoapAgent));
+                .Build(ref state);
+
+            this.plannersQuery = new EntityQueryBuilder(Allocator.Temp)
+                .WithAllRW<GoapPlanner>()
+                .Build(ref state);
+
+            this.agentsQuery = new EntityQueryBuilder(Allocator.Temp)
+                .WithAllRW<GoapAgent>()
+                .Build(ref state);
+
+            this.atomActionType = state.GetComponentTypeHandle<AtomAction>();
+            this.canExecuteType = state.GetComponentTypeHandle<AtomAction.CanExecute>();
+            this.plannerType = state.GetComponentTypeHandle<GoapPlanner>();
+            this.agentType = state.GetComponentTypeHandle<GoapAgent>();
+            this.allAgents = state.GetComponentLookup<GoapAgent>(true);
         }
 
-        protected override JobHandle OnUpdate(JobHandle inputDeps) {
-            ComponentLookup<GoapAgent> allAgents = SystemAPI.GetComponentLookup<GoapAgent>(true);
-            
+        [BurstCompile]
+        public void OnUpdate(ref SystemState state) {
+            this.atomActionType.Update(ref state);
+            this.canExecuteType.Update(ref state);
+            this.plannerType.Update(ref state);
+            this.agentType.Update(ref state);
+            this.allAgents.Update(ref state);
+
             ResetAtomActionsJob resetAtomActionsJob = new() {
-                atomActionType = GetComponentTypeHandle<AtomAction>(),
-                canExecuteType = GetComponentTypeHandle<AtomAction.CanExecute>(),
-                allAgents = allAgents
+                atomActionType = this.atomActionType,
+                canExecuteType = this.canExecuteType,
+                allAgents = this.allAgents
             };
-            JobHandle resetAtomActionsHandle = resetAtomActionsJob.ScheduleParallel(this.atomActionsQuery, inputDeps);
+            JobHandle resetAtomActionsHandle = resetAtomActionsJob.ScheduleParallel(this.atomActionsQuery, state.Dependency);
 
             ResetGoalIndexJob resetGoalIndexJob = new() {
-                plannerType = SystemAPI.GetComponentTypeHandle<GoapPlanner>(),
-                allAgents = allAgents
+                plannerType = this.plannerType,
+                allAgents = this.allAgents
             };
-            JobHandle resetGoalIndexHandle = resetGoalIndexJob.ScheduleParallel(this.plannersQuery, inputDeps);
+            JobHandle resetGoalIndexHandle = resetGoalIndexJob.ScheduleParallel(this.plannersQuery, state.Dependency);
 
             // We can combine these two since it doesn't touch GoapAgent
-            inputDeps = JobHandle.CombineDependencies(resetAtomActionsHandle, resetGoalIndexHandle);
-            
-            SetCleanupStateJob setCleanupStateJob = new() {
-                agentType = SystemAPI.GetComponentTypeHandle<GoapAgent>()
-            };
-            inputDeps = setCleanupStateJob.ScheduleParallel(this.agentsQuery, inputDeps);
+            state.Dependency = JobHandle.CombineDependencies(resetAtomActionsHandle, resetGoalIndexHandle);
 
-            return inputDeps;
+            SetCleanupStateJob setCleanupStateJob = new() {
+                agentType = this.agentType
+            };
+            state.Dependency = setCleanupStateJob.ScheduleParallel(this.agentsQuery, state.Dependency);
         }
         
         [BurstCompile]

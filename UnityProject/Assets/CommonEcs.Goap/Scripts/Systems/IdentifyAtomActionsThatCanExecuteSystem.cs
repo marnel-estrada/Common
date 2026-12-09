@@ -2,7 +2,6 @@ using Unity.Burst;
 using Unity.Burst.Intrinsics;
 using Unity.Collections;
 using Unity.Entities;
-using Unity.Jobs;
 
 namespace CommonEcs.Goap {
     /// <summary>
@@ -11,27 +10,49 @@ namespace CommonEcs.Goap {
     /// </summary>
     [UpdateInGroup(typeof(GoapSystemGroup))]
     [UpdateAfter(typeof(ChangeAgentStateToExecutingSystem))]
-    public partial class IdentifyAtomActionsThatCanExecuteSystem : JobSystemBase {
+    public partial struct IdentifyAtomActionsThatCanExecuteSystem : ISystem {
         private EntityQuery query;
 
-        protected override void OnCreate() {
+        private ComponentTypeHandle<AtomAction> atomActionType;
+        private ComponentTypeHandle<AtomAction.CanExecute> canExecuteType;
+        private ComponentTypeHandle<AtomAction.Cleanup> cleanupType;
+        private ComponentLookup<GoapAgent> allAgents;
+        private ComponentLookup<DebugEntity> allDebugEntities;
+        private BufferLookup<ResolvedAction> allActionSets;
+
+        [BurstCompile]
+        public void OnCreate(ref SystemState state) {
             this.query = new EntityQueryBuilder(Allocator.Temp)
                 .WithAllRW<AtomAction>()
                 .WithPresentRW<AtomAction.CanExecute, AtomAction.Cleanup>()
-                .Build(this);
+                .Build(ref state);
+
+            this.atomActionType = state.GetComponentTypeHandle<AtomAction>();
+            this.canExecuteType = state.GetComponentTypeHandle<AtomAction.CanExecute>();
+            this.cleanupType = state.GetComponentTypeHandle<AtomAction.Cleanup>();
+            this.allAgents = state.GetComponentLookup<GoapAgent>(true);
+            this.allDebugEntities = state.GetComponentLookup<DebugEntity>(true);
+            this.allActionSets = state.GetBufferLookup<ResolvedAction>(true);
         }
 
-        protected override JobHandle OnUpdate(JobHandle inputDeps) {
+        [BurstCompile]
+        public void OnUpdate(ref SystemState state) {
+            this.atomActionType.Update(ref state);
+            this.canExecuteType.Update(ref state);
+            this.cleanupType.Update(ref state);
+            this.allAgents.Update(ref state);
+            this.allDebugEntities.Update(ref state);
+            this.allActionSets.Update(ref state);
+
             IdentifyJob identifyJob = new() {
-                atomActionType = GetComponentTypeHandle<AtomAction>(),
-                canExecuteType = GetComponentTypeHandle<AtomAction.CanExecute>(),
-                cleanupType = GetComponentTypeHandle<AtomAction.Cleanup>(),
-                allAgents = GetComponentLookup<GoapAgent>(true),
-                allDebugEntities = GetComponentLookup<DebugEntity>(true),
-                allActionSets = GetBufferLookup<ResolvedAction>(true)
+                atomActionType = this.atomActionType,
+                canExecuteType = this.canExecuteType,
+                cleanupType = this.cleanupType,
+                allAgents = this.allAgents,
+                allDebugEntities = this.allDebugEntities,
+                allActionSets = this.allActionSets
             };
-            
-            return identifyJob.ScheduleParallel(this.query, inputDeps);
+            state.Dependency = identifyJob.ScheduleParallel(this.query, state.Dependency);
         }
         
         [BurstCompile]

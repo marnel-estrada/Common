@@ -17,13 +17,14 @@ namespace CommonEcs.Goap {
     public abstract partial class ConditionResolverBaseSystem<TResolverFilter, TResolverProcessor> : JobSystemBase
         where TResolverFilter : unmanaged, IConditionResolverComponent
         where TResolverProcessor : struct, IConditionResolverProcess<TResolverFilter> {
-        private GoapTextDbSystem? textDbSystem;
-        
+        private SystemHandle textDbSystemHandle;
+
         private EntityQuery query;
         protected bool isFilterZeroSized;
 
         protected override void OnCreate() {
-            this.textDbSystem = GetOrCreateSystemManaged<GoapTextDbSystem>();
+            // The text DB is stored as a component on this system's entity
+            this.textDbSystemHandle = this.World.GetOrCreateSystem<GoapTextDbSystem>();
 
             // Note here that we query for condition resolvers that are not yet resolved
             this.query = new EntityQueryBuilder(Allocator.Temp)
@@ -37,10 +38,6 @@ namespace CommonEcs.Goap {
         }
 
         protected override JobHandle OnUpdate(JobHandle inputDeps) {
-            if (this.textDbSystem == null) {
-                throw new CantBeNullException(nameof(this.textDbSystem));
-            }
-
             if (!this.CanExecute) {
                 // Can't execute due to some logic
                 return inputDeps;
@@ -62,7 +59,7 @@ namespace CommonEcs.Goap {
                 resolvedEnableableType = GetComponentTypeHandle<ConditionResolver.Resolved>(),
                 filterType = GetComponentTypeHandle<TResolverFilter>(),
                 allDebugEntity = GetComponentLookup<DebugEntity>(true),
-                textResolver = this.textDbSystem.TextResolver,
+                textResolver = this.TextResolver,
                 filterHasArray = !this.isFilterZeroSized, // Filter has array if it's not zero sized
                 processor = processor
             };
@@ -82,15 +79,8 @@ namespace CommonEcs.Goap {
             }
         }
 
-        protected ref readonly GoapTextResolver TextResolver {
-            get {
-                if (this.textDbSystem == null) {
-                    throw new CantBeNullException(nameof(this.textDbSystem));
-                }
-                
-                return ref this.textDbSystem.TextResolver;
-            }
-        } 
+        protected GoapTextResolver TextResolver =>
+            this.EntityManager.GetComponentData<GoapTextDb>(this.textDbSystemHandle).resolver;
         
         protected virtual void AfterJobScheduling(in JobHandle handle) {
             // Routines like calling AddJobHandleForProducer() may be placed here

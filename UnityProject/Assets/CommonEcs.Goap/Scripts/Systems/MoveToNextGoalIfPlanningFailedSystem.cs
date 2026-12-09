@@ -2,26 +2,40 @@ using Unity.Burst;
 using Unity.Burst.Intrinsics;
 using Unity.Collections;
 using Unity.Entities;
-using Unity.Jobs;
 
 namespace CommonEcs.Goap {
     [UpdateInGroup(typeof(GoapSystemGroup))]
     [UpdateAfter(typeof(ResolveActionsSystem))]
-    public partial class MoveToNextGoalIfPlanningFailedSystem : JobSystemBase {
+    public partial struct MoveToNextGoalIfPlanningFailedSystem : ISystem {
         private EntityQuery query;
 
-        protected override void OnCreate() {
-            this.query = GetEntityQuery(typeof(GoapPlanner));
+        private ComponentTypeHandle<GoapPlanner> plannerType;
+        private ComponentLookup<GoapAgent> allAgents;
+        private ComponentLookup<DebugEntity> allDebug;
+
+        [BurstCompile]
+        public void OnCreate(ref SystemState state) {
+            this.query = new EntityQueryBuilder(Allocator.Temp)
+                .WithAllRW<GoapPlanner>()
+                .Build(ref state);
+
+            this.plannerType = state.GetComponentTypeHandle<GoapPlanner>();
+            this.allAgents = state.GetComponentLookup<GoapAgent>(true);
+            this.allDebug = state.GetComponentLookup<DebugEntity>(true);
         }
 
-        protected override JobHandle OnUpdate(JobHandle inputDeps) {
-            MoveToNextGoalJob moveToNextGoalJob = new() {
-                allAgents = GetComponentLookup<GoapAgent>(true),
-                allDebug = GetComponentLookup<DebugEntity>(),
-                plannerType = GetComponentTypeHandle<GoapPlanner>()
-            };
+        [BurstCompile]
+        public void OnUpdate(ref SystemState state) {
+            this.plannerType.Update(ref state);
+            this.allAgents.Update(ref state);
+            this.allDebug.Update(ref state);
 
-            return moveToNextGoalJob.ScheduleParallel(this.query, inputDeps);
+            MoveToNextGoalJob moveToNextGoalJob = new() {
+                allAgents = this.allAgents,
+                allDebug = this.allDebug,
+                plannerType = this.plannerType
+            };
+            state.Dependency = moveToNextGoalJob.ScheduleParallel(this.query, state.Dependency);
         }
 
         [BurstCompile]

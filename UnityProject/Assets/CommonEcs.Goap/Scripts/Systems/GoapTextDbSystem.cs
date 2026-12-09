@@ -1,47 +1,62 @@
 using System.Collections.Generic;
 
+using Unity.Burst;
 using Unity.Collections;
 using Unity.Entities;
 
-using UnityEngine;
-
 namespace CommonEcs.Goap {
-    public partial class GoapTextDbSystem : SystemBase {
-        private NativeParallelHashMap<int, FixedString64Bytes> textMap;
-        private GoapTextResolver textResolver;
+    /// <summary>
+    /// Stored on the GoapTextDbSystem entity. Read it with
+    /// EntityManager.GetComponentData<GoapTextDb>(handle of GoapTextDbSystem).
+    /// </summary>
+    public struct GoapTextDb : IComponentData {
+        public NativeParallelHashMap<int, FixedString64Bytes> textMap;
+        public GoapTextResolver resolver;
+    }
 
-        protected override void OnCreate() {
-            base.OnCreate();
+    public partial struct GoapTextDbSystem : ISystem {
+        [BurstCompile]
+        public void OnCreate(ref SystemState state) {
+            state.EntityManager.AddComponentData(state.SystemHandle, new GoapTextDb());
 
             // Need not run per frame
-            this.Enabled = false;
+            state.Enabled = false;
         }
 
-        protected override void OnDestroy() {
-            base.OnDestroy();
+        [BurstCompile]
+        public void OnDestroy(ref SystemState state) {
+            if (!state.EntityManager.HasComponent<GoapTextDb>(state.SystemHandle)) {
+                return;
+            }
 
-            if (this.textMap.IsCreated) {
-                this.textMap.Dispose();
+            GoapTextDb textDb = state.EntityManager.GetComponentData<GoapTextDb>(state.SystemHandle);
+            if (textDb.textMap.IsCreated) {
+                textDb.textMap.Dispose();
             }
         }
 
-        protected override void OnUpdate() {
-        }
+        /// <summary>
+        /// Creates the text DB in the specified world. Replaces and disposes the previous one, if any.
+        /// </summary>
+        public static void CreateTextDb(World world, IReadOnlyDictionary<int, FixedString64Bytes> rawTextMap) {
+            SystemHandle systemHandle = world.GetOrCreateSystem<GoapTextDbSystem>();
+            EntityManager entityManager = world.EntityManager;
 
-        public void CreateTextDb(IReadOnlyDictionary<int, FixedString64Bytes> rawTextMap) {
-            this.textMap = new NativeParallelHashMap<int, FixedString64Bytes>(rawTextMap.Count, Allocator.Persistent);
-            
-            foreach (KeyValuePair<int,FixedString64Bytes> entry in rawTextMap) {
-                this.textMap.Add(entry.Key, entry.Value);                
+            GoapTextDb textDb = entityManager.GetComponentData<GoapTextDb>(systemHandle);
+            if (textDb.textMap.IsCreated) {
+                // Don't leak the previous one
+                textDb.textMap.Dispose();
             }
 
-            this.textResolver = new GoapTextResolver(this.textMap);
-        }
-        
-        public ref readonly GoapTextResolver TextResolver {
-            get {
-                return ref this.textResolver;
+            NativeParallelHashMap<int, FixedString64Bytes> textMap = new(rawTextMap.Count, Allocator.Persistent);
+            foreach (KeyValuePair<int, FixedString64Bytes> entry in rawTextMap) {
+                textMap.Add(entry.Key, entry.Value);
             }
+
+            entityManager.SetComponentData(systemHandle, new GoapTextDb {
+                textMap = textMap,
+                resolver = new GoapTextResolver(textMap)
+            });
         }
     }
 }

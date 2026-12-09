@@ -2,31 +2,46 @@ using Unity.Burst;
 using Unity.Burst.Intrinsics;
 using Unity.Collections;
 using Unity.Entities;
-using Unity.Jobs;
 
 namespace CommonEcs.Goap {
     [UpdateInGroup(typeof(GoapSystemGroup))]
     [UpdateAfter(typeof(PopulateRequiredConditionsSystem))]
-    public partial class IdentifyConditionsToResolveSystem : JobSystemBase {
+    public partial struct IdentifyConditionsToResolveSystem : ISystem {
         private EntityQuery query;
-        
-        protected override void OnCreate() {
+
+        private ComponentTypeHandle<ConditionResolver> resolverType;
+        private ComponentTypeHandle<ConditionResolver.Resolved> resolvedType;
+        private ComponentLookup<GoapPlanner> allPlanners;
+        private BufferLookup<RequiredCondition> allRequiredConditions;
+
+        [BurstCompile]
+        public void OnCreate(ref SystemState state) {
             this.query = new EntityQueryBuilder(Allocator.Temp)
                 .WithAll<ConditionResolver>()
                 .WithPresent<ConditionResolver.Resolved>()
                 .WithOptions(EntityQueryOptions.IgnoreComponentEnabledState)
-                .Build(this);
+                .Build(ref state);
+
+            this.resolverType = state.GetComponentTypeHandle<ConditionResolver>();
+            this.resolvedType = state.GetComponentTypeHandle<ConditionResolver.Resolved>();
+            this.allPlanners = state.GetComponentLookup<GoapPlanner>(true);
+            this.allRequiredConditions = state.GetBufferLookup<RequiredCondition>(true);
         }
 
-        protected override JobHandle OnUpdate(JobHandle inputDeps) {
+        [BurstCompile]
+        public void OnUpdate(ref SystemState state) {
+            this.resolverType.Update(ref state);
+            this.resolvedType.Update(ref state);
+            this.allPlanners.Update(ref state);
+            this.allRequiredConditions.Update(ref state);
+
             IdentifyJob job = new() {
-                resolverHandle = GetComponentTypeHandle<ConditionResolver>(),
-                resolvedEnableableType = GetComponentTypeHandle<ConditionResolver.Resolved>(),
-                allPlanners = GetComponentLookup<GoapPlanner>(true),
-                allRequiredConditions = GetBufferLookup<RequiredCondition>(true)
+                resolverHandle = this.resolverType,
+                resolvedEnableableType = this.resolvedType,
+                allPlanners = this.allPlanners,
+                allRequiredConditions = this.allRequiredConditions
             };
-            
-            return job.ScheduleParallel(this.query, inputDeps);
+            state.Dependency = job.ScheduleParallel(this.query, state.Dependency);
         }
         
         [BurstCompile]
@@ -45,11 +60,11 @@ namespace CommonEcs.Goap {
                 for (int i = 0; i < resolvers.Length; ++i) {
                     ConditionResolver resolver = resolvers[i];
                     GoapPlanner planner = this.allPlanners[resolver.plannerEntity];
-                    DynamicBuffer<RequiredCondition> requiredConditions = this.allRequiredConditions[resolver.plannerEntity];
-                    
+
                     // Set whether the condition is resolved or not
-                    bool isResolved = !(planner.state == PlanningState.RESOLVING_CONDITIONS 
-                        && ContainsConditionId(requiredConditions, resolver.conditionId));
+                    // Only planners that are resolving conditions need the required conditions buffer
+                    bool isResolved = planner.state != PlanningState.RESOLVING_CONDITIONS
+                        || !ContainsConditionId(this.allRequiredConditions[resolver.plannerEntity], resolver.conditionId);
                     chunk.SetComponentEnabled(ref this.resolvedEnableableType, i, isResolved);
                 }
             }

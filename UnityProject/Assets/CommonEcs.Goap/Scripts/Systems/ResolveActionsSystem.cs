@@ -1,59 +1,61 @@
 using System;
 
-using Common;
-
 using Unity.Burst;
 using Unity.Burst.Intrinsics;
 using Unity.Collections;
 using Unity.Entities;
-using Unity.Jobs;
 using UnityEngine;
 
 namespace CommonEcs.Goap {
     [UpdateInGroup(typeof(GoapSystemGroup))]
     [UpdateAfter(typeof(EndConditionResolversSystem))]
-    public partial class ResolveActionsSystem : JobSystemBase {
-        private GoapTextDbSystem? textDbSystem;
-    
+    public partial struct ResolveActionsSystem : ISystem {
+        private SystemHandle textDbSystemHandle;
+
         private EntityQuery query;
-        
+
         // Type handles
         private ComponentTypeHandle<GoapPlanner> plannerType;
         private BufferTypeHandle<ResolvedAction> resolvedActionType;
         private BufferTypeHandle<ConditionValueMap.Entry> bucketType;
+        private ComponentLookup<GoapAgent> allAgents;
+        private ComponentLookup<DebugEntity> allDebug;
 
-        protected override void OnCreate() {
-            this.textDbSystem = GetOrCreateSystemManaged<GoapTextDbSystem>();
-            
-            this.query = GetEntityQuery(typeof(GoapPlanner), 
-                typeof(ResolvedAction),
-                typeof(ConditionValueMap),
-                typeof(ConditionValueMap.Entry));
+        // Not Burst compiled since it uses the managed World to get or create GoapTextDbSystem
+        public void OnCreate(ref SystemState state) {
+            // The text DB is stored as a component on this system's entity
+            this.textDbSystemHandle = state.World.GetOrCreateSystem<GoapTextDbSystem>();
 
-            this.plannerType = GetComponentTypeHandle<GoapPlanner>();
-            this.resolvedActionType = GetBufferTypeHandle<ResolvedAction>();
-            this.bucketType = GetBufferTypeHandle<ConditionValueMap.Entry>();
+            this.query = new EntityQueryBuilder(Allocator.Temp)
+                .WithAllRW<GoapPlanner, ResolvedAction>()
+                .WithAll<ConditionValueMap, ConditionValueMap.Entry>()
+                .Build(ref state);
+
+            this.plannerType = state.GetComponentTypeHandle<GoapPlanner>();
+            this.resolvedActionType = state.GetBufferTypeHandle<ResolvedAction>();
+            this.bucketType = state.GetBufferTypeHandle<ConditionValueMap.Entry>(true);
+            this.allAgents = state.GetComponentLookup<GoapAgent>(true);
+            this.allDebug = state.GetComponentLookup<DebugEntity>(true);
         }
 
-        protected override JobHandle OnUpdate(JobHandle inputDeps) {
-            if (this.textDbSystem == null) {
-                throw new CantBeNullException(nameof(this.textDbSystem));
-            }
-            
-            this.plannerType.Update(this);
-            this.resolvedActionType.Update(this);
-            this.bucketType.Update(this);
-            
+        [BurstCompile]
+        public void OnUpdate(ref SystemState state) {
+            this.plannerType.Update(ref state);
+            this.resolvedActionType.Update(ref state);
+            this.bucketType.Update(ref state);
+            this.allAgents.Update(ref state);
+            this.allDebug.Update(ref state);
+
             ResolveActionsJob job = new() {
                 plannerType = this.plannerType,
                 resolvedActionType = this.resolvedActionType,
                 bucketType = this.bucketType,
-                allAgents = GetComponentLookup<GoapAgent>(true),
-                allDebug = GetComponentLookup<DebugEntity>(true),
-                textResolver = this.textDbSystem.TextResolver
+                allAgents = this.allAgents,
+                allDebug = this.allDebug,
+                textResolver = state.EntityManager.GetComponentData<GoapTextDb>(this.textDbSystemHandle).resolver
             };
 
-            return job.ScheduleParallel(this.query, inputDeps);
+            state.Dependency = job.ScheduleParallel(this.query, state.Dependency);
         }
 
         [BurstCompile]

@@ -4,7 +4,6 @@ using Unity.Burst;
 using Unity.Burst.Intrinsics;
 using Unity.Collections;
 using Unity.Entities;
-using Unity.Jobs;
 
 namespace CommonEcs.Goap {
     /// <summary>
@@ -13,31 +12,38 @@ namespace CommonEcs.Goap {
     /// </summary>
     [UpdateInGroup(typeof(GoapSystemGroup))]
     [UpdateAfter(typeof(StartPlanningSystem))]
-    public partial class PopulateRequiredConditionsSystem : JobSystemBase {
+    public partial struct PopulateRequiredConditionsSystem : ISystem {
         private EntityQuery query;
-        
+
         // Type handles
         private ComponentTypeHandle<GoapPlanner> plannerType;
         private BufferTypeHandle<RequiredCondition> requiredConditionType;
+        private ComponentLookup<GoapAgent> allAgents;
 
-        protected override void OnCreate() {
-            this.query = GetEntityQuery(typeof(GoapPlanner), typeof(RequiredCondition));
+        [BurstCompile]
+        public void OnCreate(ref SystemState state) {
+            this.query = new EntityQueryBuilder(Allocator.Temp)
+                .WithAll<GoapPlanner>()
+                .WithAllRW<RequiredCondition>()
+                .Build(ref state);
 
-            this.plannerType = GetComponentTypeHandle<GoapPlanner>();
-            this.requiredConditionType = GetBufferTypeHandle<RequiredCondition>();
+            this.plannerType = state.GetComponentTypeHandle<GoapPlanner>(true);
+            this.requiredConditionType = state.GetBufferTypeHandle<RequiredCondition>();
+            this.allAgents = state.GetComponentLookup<GoapAgent>(true);
         }
 
-        protected override JobHandle OnUpdate(JobHandle inputDeps) {
-            this.plannerType.Update(this);
-            this.requiredConditionType.Update(this);
-            
+        [BurstCompile]
+        public void OnUpdate(ref SystemState state) {
+            this.plannerType.Update(ref state);
+            this.requiredConditionType.Update(ref state);
+            this.allAgents.Update(ref state);
+
             PopulateJob populateJob = new() {
                 plannerType = this.plannerType,
                 requiredConditionType = this.requiredConditionType,
-                allAgents = GetComponentLookup<GoapAgent>()
+                allAgents = this.allAgents
             };
-            
-            return populateJob.ScheduleParallel(this.query, inputDeps);
+            state.Dependency = populateJob.ScheduleParallel(this.query, state.Dependency);
         }
         
         [BurstCompile]

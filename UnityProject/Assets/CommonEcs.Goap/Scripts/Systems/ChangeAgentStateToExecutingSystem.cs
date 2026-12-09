@@ -2,25 +2,36 @@ using Unity.Burst;
 using Unity.Burst.Intrinsics;
 using Unity.Collections;
 using Unity.Entities;
-using Unity.Jobs;
 
 namespace CommonEcs.Goap {
     [UpdateInGroup(typeof(GoapSystemGroup))]
     [UpdateAfter(typeof(MoveToNextGoalIfPlanningFailedSystem))]
-    public partial class ChangeAgentStateToExecutingSystem : JobSystemBase {
+    public partial struct ChangeAgentStateToExecutingSystem : ISystem {
         private EntityQuery query;
 
-        protected override void OnCreate() {
-            this.query = GetEntityQuery(typeof(GoapAgent));
+        private ComponentTypeHandle<GoapAgent> agentType;
+        private ComponentLookup<GoapPlanner> allPlanners;
+
+        [BurstCompile]
+        public void OnCreate(ref SystemState state) {
+            this.query = new EntityQueryBuilder(Allocator.Temp)
+                .WithAllRW<GoapAgent>()
+                .Build(ref state);
+
+            this.agentType = state.GetComponentTypeHandle<GoapAgent>();
+            this.allPlanners = state.GetComponentLookup<GoapPlanner>(true);
         }
 
-        protected override JobHandle OnUpdate(JobHandle inputDeps) {
+        [BurstCompile]
+        public void OnUpdate(ref SystemState state) {
+            this.agentType.Update(ref state);
+            this.allPlanners.Update(ref state);
+
             ChangeStateJob changeStateJob = new() {
-                agentType = GetComponentTypeHandle<GoapAgent>(), 
-                allPlanners = GetComponentLookup<GoapPlanner>()
+                agentType = this.agentType,
+                allPlanners = this.allPlanners
             };
-            
-            return changeStateJob.ScheduleParallel(this.query, inputDeps);
+            state.Dependency = changeStateJob.ScheduleParallel(this.query, state.Dependency);
         }
         
         [BurstCompile]

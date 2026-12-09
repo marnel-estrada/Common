@@ -25,13 +25,17 @@ namespace CommonEcs.Goap {
         }
 
         protected virtual EntityQuery PrepareQuery() {
-            return GetEntityQuery(typeof(AtomAction), typeof(TActionFilter));
+            return new EntityQueryBuilder(Allocator.Temp)
+                .WithAllRW<AtomAction, TActionFilter>()
+                .WithAny<AtomAction.CanExecute, AtomAction.Cleanup>()
+                .Build(this);
         }
 
         protected virtual bool ShouldScheduleParallel => true;
 
         protected override void OnUpdate() {
-            int entityCount = this.query.CalculateEntityCount();
+            // Upper bound. This doesn't need to check enabled bits.
+            int entityCount = this.query.CalculateEntityCountWithoutFiltering();
             NativeList<Entity> cleanupActionsList = new(entityCount, WorldUpdateAllocator);
             NativeList<Entity> canExecuteActionsList = new(entityCount, WorldUpdateAllocator);
 
@@ -40,7 +44,7 @@ namespace CommonEcs.Goap {
             CollectActionEntities collectJob = new() {
                 entityType = GetEntityTypeHandle(),
                 atomActionType = GetComponentTypeHandle<AtomAction>(true),
-                allAgents = GetComponentLookup<GoapAgent>(true),
+                cleanupType = GetComponentTypeHandle<AtomAction.Cleanup>(true),
                 allDebugEntities = GetComponentLookup<DebugEntity>(true),
                 cleanupResults = cleanupActionsList.AsParallelWriter(),
                 canExecuteResults = canExecuteActionsList.AsParallelWriter()

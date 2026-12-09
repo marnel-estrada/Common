@@ -9,12 +9,17 @@ namespace GoapBrain {
 
         public override void Init(ref EntityManager entityManager, int actionId, int order) {
             base.Init(ref entityManager, actionId, order);
-            this.archetype = entityManager.CreateArchetype(typeof(AtomAction), typeof(T));
+            this.archetype = entityManager.CreateArchetype(typeof(AtomAction),
+                typeof(AtomAction.CanExecute),
+                typeof(AtomAction.Cleanup),
+                typeof(T));
         }
 
         public override void Prepare(ref EntityManager entityManager, in Entity agentEntity, ref NativeList<Entity> linkedEntities) {
             Entity actionEntity = entityManager.CreateEntity(this.archetype);
-            entityManager.SetComponentData(actionEntity, new AtomAction(this.ActionId, agentEntity, this.Order, AtomActionIdGenerator.NextAtomActionId()));
+            entityManager.SetComponentData(actionEntity, new AtomAction(this.ActionId, agentEntity, this.Order, 
+                AtomActionIdGenerator.NextAtomActionId()));
+            AtomAction.DisableTags(ref entityManager, actionEntity);
             
             PrepareActionComponent(ref entityManager, agentEntity, actionEntity);
             

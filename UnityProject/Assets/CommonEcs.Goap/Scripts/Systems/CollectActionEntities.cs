@@ -14,9 +14,9 @@ namespace CommonEcs.Goap {
 
         [ReadOnly]
         public ComponentTypeHandle<AtomAction> atomActionType;
-        
+
         [ReadOnly]
-        public ComponentLookup<GoapAgent> allAgents;
+        public ComponentTypeHandle<AtomAction.Cleanup> cleanupType;
 
         [ReadOnly]
         public ComponentLookup<DebugEntity> allDebugEntities;
@@ -28,22 +28,16 @@ namespace CommonEcs.Goap {
             NativeArray<Entity> entities = chunk.GetNativeArray(this.entityType);
             NativeArray<AtomAction> atomActions = chunk.GetNativeArray(ref this.atomActionType);
 
-            DotsAssert.IsFalse(useEnabledMask);
-            for (int i = 0; i < chunk.Count; i++) {
-                AtomAction atomAction = atomActions[i];
-                GoapAgent agent = this.allAgents[atomAction.agentEntity];
-                
-                if (agent.state == AgentState.CLEANUP) {
+            ChunkEntityEnumerator enumerator = new(useEnabledMask, chunkEnabledMask, chunk.Count);
+            while (enumerator.NextEntityIndex(out int i)) {
+                if (chunk.IsComponentEnabled(ref this.cleanupType, i)) {
                     // Add to cleanup list so it can be invoked outside of this job
                     this.cleanupResults.AddNoResize(entities[i]);
                     continue;
                 }
                 
-                if (!atomAction.canExecute) {
-                    continue;
-                }
-                
-                DebugEntity debug = this.allDebugEntities[atomAction.agentEntity];
+                // The query only matches CanExecute or Cleanup so CanExecute is enabled here
+                DebugEntity debug = this.allDebugEntities[atomActions[i].agentEntity];
                 if (debug.enabled) {
                     int breakpoint = 0;
                     ++breakpoint;

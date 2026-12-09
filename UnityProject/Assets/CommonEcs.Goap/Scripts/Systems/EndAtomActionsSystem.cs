@@ -21,9 +21,19 @@ namespace CommonEcs.Goap {
         private EntityQuery plannersQuery;
 
         protected override void OnCreate() {
-            this.atomActionsQuery = GetEntityQuery(typeof(AtomAction));
-            this.agentsQuery = GetEntityQuery(typeof(GoapAgent));
-            this.plannersQuery = GetEntityQuery(typeof(GoapPlanner));
+            // Note here that we only filter for atom actions that can execute
+            this.atomActionsQuery = new EntityQueryBuilder(Allocator.Temp)
+                .WithAllRW<AtomAction>()
+                .WithAll<AtomAction.CanExecute>()
+                .Build(this);
+            ;
+            this.agentsQuery = new EntityQueryBuilder(Allocator.Temp)
+                .WithAll<GoapAgent>()
+                .Build(this);
+            
+            this.plannersQuery = new EntityQueryBuilder(Allocator.Temp)
+                .WithAll<GoapPlanner>()
+                .Build(this);
         }
 
         protected override JobHandle OnUpdate(JobHandle inputDeps) {
@@ -103,16 +113,10 @@ namespace CommonEcs.Goap {
             
             public void Execute(in ArchetypeChunk chunk, int unfilteredChunkIndex, bool useEnabledMask, in v128 chunkEnabledMask) {
                 NativeArray<AtomAction> atomActions = chunk.GetNativeArray(ref this.atomActionType);
-                
-                DotsAssert.IsFalse(useEnabledMask);
-                for (int i = 0; i < chunk.Count; i++) {
+
+                ChunkEntityEnumerator enumerator = new(useEnabledMask, chunkEnabledMask, chunk.Count);
+                while (enumerator.NextEntityIndex(out int i)) {
                     AtomAction atomAction = atomActions[i];
-
-                    // Apply only to atom actions that were executing
-                    if (!atomAction.canExecute) {
-                        continue;
-                    }
-
                     GoapAgent agent = this.allAgents[atomAction.agentEntity];
                     agent.lastResult = atomAction.result;
                     

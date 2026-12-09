@@ -15,15 +15,20 @@ namespace CommonEcs.Goap {
         private EntityQuery query;
 
         protected override void OnCreate() {
-            this.query = GetEntityQuery(typeof(AtomAction));
+            this.query = new EntityQueryBuilder(Allocator.Temp)
+                .WithAllRW<AtomAction>()
+                .WithPresentRW<AtomAction.CanExecute, AtomAction.Cleanup>()
+                .Build(this);
         }
 
         protected override JobHandle OnUpdate(JobHandle inputDeps) {
             IdentifyJob identifyJob = new() {
                 atomActionType = GetComponentTypeHandle<AtomAction>(),
-                allAgents = GetComponentLookup<GoapAgent>(),
-                allDebugEntities = GetComponentLookup<DebugEntity>(),
-                allActionSets = GetBufferLookup<ResolvedAction>()
+                canExecuteType = GetComponentTypeHandle<AtomAction.CanExecute>(),
+                cleanupType = GetComponentTypeHandle<AtomAction.Cleanup>(),
+                allAgents = GetComponentLookup<GoapAgent>(true),
+                allDebugEntities = GetComponentLookup<DebugEntity>(true),
+                allActionSets = GetBufferLookup<ResolvedAction>(true)
             };
             
             return identifyJob.ScheduleParallel(this.query, inputDeps);
@@ -32,6 +37,8 @@ namespace CommonEcs.Goap {
         [BurstCompile]
         private struct IdentifyJob : IJobChunk {
             public ComponentTypeHandle<AtomAction> atomActionType;
+            public ComponentTypeHandle<AtomAction.CanExecute> canExecuteType;
+            public ComponentTypeHandle<AtomAction.Cleanup> cleanupType;
 
             [ReadOnly]
             public ComponentLookup<GoapAgent> allAgents;
@@ -48,13 +55,17 @@ namespace CommonEcs.Goap {
                     AtomAction atomAction = atomActions[i];
                     GoapAgent agent = this.allAgents[atomAction.agentEntity];
                     DebugEntity debugEntity = this.allDebugEntities[atomAction.agentEntity];
+                    
+                    // Cleanup is enabled on every atom action of an agent for the frame it is in CLEANUP
+                    chunk.SetComponentEnabled(ref this.cleanupType, i, agent.state == AgentState.CLEANUP);
 
                     try {
                         if (agent.state != AgentState.EXECUTING) {
                             // Agent owner is not executing
                             // We skip but we set canExecute to false so that the system that processes the action
                             // will not run this
-                            atomAction.canExecute = false;
+                            // We disable CanExecute so that the system that processes the action will not run this
+                            chunk.SetComponentEnabled(ref this.canExecuteType, i, false);
                             continue;
                         }
 
@@ -77,19 +88,19 @@ namespace CommonEcs.Goap {
                                 ++breakpoint;
                             }
                             
+                            chunk.SetComponentEnabled(ref this.canExecuteType, i, true);
                             atomAction.MarkCanExecute();
                         } else {
                             // Reset this to false so that other systems that are using this will not
                             // mistake that the atom action is still running.
                             // Only one atom action should run per frame per agent.
-                            atomAction.canExecute = false;
+                            chunk.SetComponentEnabled(ref this.canExecuteType, i, false);
                             atomAction.executing = false;
                         }
                     } finally {
                         // Modify
                         atomActions[i] = atomAction;
-                    }
-                    
+                    }   
                 }
             }
 

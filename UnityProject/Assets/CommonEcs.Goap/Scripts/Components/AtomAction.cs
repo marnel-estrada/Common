@@ -17,7 +17,6 @@ namespace CommonEcs.Goap {
         // The result when executing the action
         public GoapResult result;
 
-        public bool canExecute;
         public bool started;
         
         // We need this such that we don't have to call MarkCanExecute() if its currently 
@@ -33,9 +32,22 @@ namespace CommonEcs.Goap {
         }
 
         public void MarkCanExecute() {
-            this.canExecute = true;
             this.started = false;
             this.result = GoapResult.RUNNING;
+        }
+
+        // Utility method to disable the tags upon creation of atom action entities
+        public static void DisableTags(ref EntityManager entityManager, Entity atomActionEntity) {
+            entityManager.SetComponentEnabled<CanExecute>(atomActionEntity, false);
+            entityManager.SetComponentEnabled<Cleanup>(atomActionEntity, false);
+        }
+
+        // Enabled for the atom action the agent should run this frame
+        public readonly struct CanExecute : IComponentData, IEnableableComponent {
+        }
+
+        // Enabled for one frame on every atom action of an agent in AgentState.CLEANUP
+        public readonly struct Cleanup : IComponentData, IEnableableComponent {
         }
     }
 }

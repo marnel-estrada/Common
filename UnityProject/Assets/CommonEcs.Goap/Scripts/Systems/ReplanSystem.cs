@@ -12,7 +12,11 @@ namespace CommonEcs.Goap {
         private EntityQuery agentsQuery;
 
         protected override void OnCreate() {
-            this.atomActionsQuery = GetEntityQuery(typeof(AtomAction));
+            this.atomActionsQuery = new EntityQueryBuilder(Allocator.Temp)
+                .WithAllRW<AtomAction>()
+                .WithPresentRW<AtomAction.CanExecute>()
+                .Build(this);
+            
             this.plannersQuery = GetEntityQuery(typeof(GoapPlanner));
             this.agentsQuery = GetEntityQuery(typeof(GoapAgent));
         }
@@ -21,13 +25,14 @@ namespace CommonEcs.Goap {
             ComponentLookup<GoapAgent> allAgents = SystemAPI.GetComponentLookup<GoapAgent>(true);
             
             ResetAtomActionsJob resetAtomActionsJob = new() {
-                atomActionType = SystemAPI.GetComponentTypeHandle<AtomAction>(),
+                atomActionType = GetComponentTypeHandle<AtomAction>(),
+                canExecuteType = GetComponentTypeHandle<AtomAction.CanExecute>(),
                 allAgents = allAgents
             };
             JobHandle resetAtomActionsHandle = resetAtomActionsJob.ScheduleParallel(this.atomActionsQuery, inputDeps);
 
             ResetGoalIndexJob resetGoalIndexJob = new() {
-                plannerType = SystemAPI.GetComponentTypeHandle<GoapPlanner>(), 
+                plannerType = SystemAPI.GetComponentTypeHandle<GoapPlanner>(),
                 allAgents = allAgents
             };
             JobHandle resetGoalIndexHandle = resetGoalIndexJob.ScheduleParallel(this.plannersQuery, inputDeps);
@@ -46,6 +51,7 @@ namespace CommonEcs.Goap {
         [BurstCompile]
         private struct ResetAtomActionsJob : IJobChunk {
             public ComponentTypeHandle<AtomAction> atomActionType;
+            public ComponentTypeHandle<AtomAction.CanExecute> canExecuteType;
 
             [ReadOnly]
             public ComponentLookup<GoapAgent> allAgents;
@@ -63,7 +69,7 @@ namespace CommonEcs.Goap {
 
                     // Its agent has replanned
                     // We reset the states such that the action will no longer run
-                    action.canExecute = false;
+                    chunk.SetComponentEnabled(ref this.canExecuteType, i, false); // Set to can't execute
                     action.executing = false;
                     action.started = false;
                     action.result = GoapResult.FAILED;

@@ -21,16 +21,26 @@ namespace CommonEcs.Goap {
         private EntityQuery query;
         protected bool isActionFilterHasArray;
 
+        private EntityQuery requireQuery;
+
         protected override void OnCreate() {
             this.query = PrepareQuery();
-            RequireForUpdate(this.query);
+            
+            // Unfiltered so that the update check never depends on enableable state
+            this.requireQuery = new EntityQueryBuilder(Allocator.Temp)
+                .WithAll<AtomAction, TActionFilter>()
+                .Build(this);
+            RequireForUpdate(this.requireQuery);
 
             // Action has array if it's not zero sized
             this.isActionFilterHasArray = !TypeManager.GetTypeInfo(TypeManager.GetTypeIndex<TActionFilter>()).IsZeroSized;
         }
 
         protected virtual EntityQuery PrepareQuery() {
-            return GetEntityQuery(typeof(AtomAction), typeof(TActionFilter));
+            return new EntityQueryBuilder(Allocator.Temp)
+                .WithAllRW<AtomAction, TActionFilter>()
+                .WithAny<AtomAction.CanExecute, AtomAction.Cleanup>()
+                .Build(this);
         }
 
         protected virtual bool CanExecute => true;
@@ -51,13 +61,13 @@ namespace CommonEcs.Goap {
                 WorldUpdateAllocator, inputDeps, out JobHandle chunkBaseIndicesHandle);
             inputDeps = JobHandle.CombineDependencies(inputDeps, chunkBaseIndicesHandle);
             ExecuteAtomActionJob executeAtomActionJob = new() {
-                chunkBaseEntityIndices = chunkBaseEntityIndices,
                 atomActionType = GetComponentTypeHandle<AtomAction>(),
                 actionFilterType = GetComponentTypeHandle<TActionFilter>(),
+                cleanupType = GetComponentTypeHandle<AtomAction.Cleanup>(true),
+                allDebugEntities = GetComponentLookup<DebugEntity>(true),
+                chunkBaseEntityIndices = chunkBaseEntityIndices,
                 isActionFilterHasArray = this.isActionFilterHasArray, // Action filter has array if it's not zero sized
                 processor = processor,
-                allAgents = GetComponentLookup<GoapAgent>(true),
-                allDebugEntities = GetComponentLookup<DebugEntity>(true)
             };
 
             try {
@@ -103,19 +113,20 @@ namespace CommonEcs.Goap {
         // We need this to be public so it can be referenced in AssemblyInfo
         [BurstCompile]
         public struct ExecuteAtomActionJob : IJobChunk {
-            [ReadOnly]
-            public NativeArray<int> chunkBaseEntityIndices;
-            
             public ComponentTypeHandle<AtomAction> atomActionType;
             public ComponentTypeHandle<TActionFilter> actionFilterType;
-            public bool isActionFilterHasArray;
-            public TProcessor processor;
 
             [ReadOnly]
-            public ComponentLookup<GoapAgent> allAgents;
+            public ComponentTypeHandle<AtomAction.Cleanup> cleanupType;
 
             [ReadOnly]
             public ComponentLookup<DebugEntity> allDebugEntities;
+            
+            [ReadOnly]
+            public NativeArray<int> chunkBaseEntityIndices;
+            
+            public bool isActionFilterHasArray;
+            public TProcessor processor;
             
             public void Execute(in ArchetypeChunk chunk, int unfilteredChunkIndex, bool useEnabledMask, in v128 chunkEnabledMask) {
                 NativeArray<AtomAction> atomActions = chunk.GetNativeArray(ref this.atomActionType);
@@ -126,22 +137,21 @@ namespace CommonEcs.Goap {
 
                 this.processor.BeforeChunkIteration(chunk);
 
-                DotsAssert.IsFalse(useEnabledMask);
-                int baseEntityIndex = this.chunkBaseEntityIndices[unfilteredChunkIndex];
-
                 if (this.isActionFilterHasArray) {
-                    ExecuteHasData(chunk, baseEntityIndex, ref atomActions, ref filterActions);
+                    ExecuteHasData(chunk, unfilteredChunkIndex, useEnabledMask, chunkEnabledMask, ref atomActions, 
+                        ref filterActions);
                 } else {
-                    ExecuteNoData(chunk, baseEntityIndex, ref atomActions);
+                    ExecuteNoData(chunk, unfilteredChunkIndex, useEnabledMask, chunkEnabledMask, ref atomActions);
                 }
             }
 
-            private void ExecuteHasData(in ArchetypeChunk chunk, int baseEntityIndex,
-                ref NativeArray<AtomAction> atomActions, ref NativeArray<TActionFilter> filterActions) {
-                for (int i = 0; i < chunk.Count; i++) {
-                    int queryIndex = baseEntityIndex + i;
+            private void ExecuteHasData(in ArchetypeChunk chunk, int unfilteredChunkIndex, bool useEnabledMask, 
+                in v128 chunkEnabledMask, ref NativeArray<AtomAction> atomActions, 
+                ref NativeArray<TActionFilter> filterActions) {
+                ChunkEntityEnumeratorWithQueryIndex enumerator = new(useEnabledMask, chunkEnabledMask, chunk.Count,
+                    ref this.chunkBaseEntityIndices, unfilteredChunkIndex);
+                while (enumerator.NextEntity(out int i, out int queryIndex)) {
                     AtomAction atomAction = atomActions[i];
-                    GoapAgent agent = this.allAgents[atomAction.agentEntity];
                     DebugEntity debug = this.allDebugEntities[atomAction.agentEntity];
                     TActionFilter actionFilter = filterActions[i];
 
@@ -151,15 +161,9 @@ namespace CommonEcs.Goap {
                             ++breakpoint;
                         }
 
-                        if (agent.state == AgentState.CLEANUP) {
+                        if (chunk.IsComponentEnabled(ref this.cleanupType, i)) {
                             // Time to cleanup
                             this.processor.Cleanup(ref atomAction, ref actionFilter, i, queryIndex);
-                            continue;
-                        }
-
-                        if (!atomAction.canExecute) {
-                            // The current atom action cannot execute yet
-                            // Or not yet time to execute
                             continue;
                         }
 
@@ -171,12 +175,13 @@ namespace CommonEcs.Goap {
                 }
             }
             
-            private void ExecuteNoData(in ArchetypeChunk chunk, int baseEntityIndex, ref NativeArray<AtomAction> atomActions) {
+            private void ExecuteNoData(in ArchetypeChunk chunk, int unfilteredChunkIndex, bool useEnabledMask, 
+                in v128 chunkEnabledMask, ref NativeArray<AtomAction> atomActions) {
                 TActionFilter defaultActionFilter = default; // This will be used if TActionFilter has no chunk (it's a tag component)
-                for (int i = 0; i < chunk.Count; i++) {
-                    int queryIndex = baseEntityIndex + i;
+                ChunkEntityEnumeratorWithQueryIndex enumerator = new(useEnabledMask, chunkEnabledMask, chunk.Count, 
+                    ref this.chunkBaseEntityIndices, unfilteredChunkIndex);
+                while (enumerator.NextEntity(out int i, out int queryIndex)) {
                     AtomAction atomAction = atomActions[i];
-                    GoapAgent agent = this.allAgents[atomAction.agentEntity];
                     DebugEntity debug = this.allDebugEntities[atomAction.agentEntity];
 
                     try {
@@ -185,22 +190,16 @@ namespace CommonEcs.Goap {
                             ++breakpoint;
                         }
 
-                        if (agent.state == AgentState.CLEANUP) {
+                        if (chunk.IsComponentEnabled(ref this.cleanupType, i)) {
                             // Time to cleanup
                             this.processor.Cleanup(ref atomAction, ref defaultActionFilter, i, queryIndex);
-                            continue;
-                        }
-
-                        if (!atomAction.canExecute) {
-                            // The current atom action cannot execute yet
-                            // Or not yet time to execute
                             continue;
                         }
 
                         ExecuteAction(ref atomAction, ref defaultActionFilter, i, queryIndex);
                     } finally {
                         atomActions[i] = atomAction; // Modify
-                    }
+                    }   
                 }
             }
 

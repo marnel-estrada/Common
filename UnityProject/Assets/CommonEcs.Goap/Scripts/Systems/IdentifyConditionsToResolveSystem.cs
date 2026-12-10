@@ -12,7 +12,6 @@ namespace CommonEcs.Goap {
         private ComponentTypeHandle<ConditionResolver> resolverType;
         private ComponentTypeHandle<ConditionResolver.Resolved> resolvedType;
         private ComponentLookup<GoapPlanner> allPlanners;
-        private BufferLookup<RequiredCondition> allRequiredConditions;
 
         [BurstCompile]
         public void OnCreate(ref SystemState state) {
@@ -25,7 +24,6 @@ namespace CommonEcs.Goap {
             this.resolverType = state.GetComponentTypeHandle<ConditionResolver>();
             this.resolvedType = state.GetComponentTypeHandle<ConditionResolver.Resolved>();
             this.allPlanners = state.GetComponentLookup<GoapPlanner>(true);
-            this.allRequiredConditions = state.GetBufferLookup<RequiredCondition>(true);
         }
 
         [BurstCompile]
@@ -33,13 +31,11 @@ namespace CommonEcs.Goap {
             this.resolverType.Update(ref state);
             this.resolvedType.Update(ref state);
             this.allPlanners.Update(ref state);
-            this.allRequiredConditions.Update(ref state);
 
             IdentifyJob job = new() {
                 resolverHandle = this.resolverType,
                 resolvedEnableableType = this.resolvedType,
-                allPlanners = this.allPlanners,
-                allRequiredConditions = this.allRequiredConditions
+                allPlanners = this.allPlanners
             };
             state.Dependency = job.ScheduleParallel(this.query, state.Dependency);
         }
@@ -51,9 +47,6 @@ namespace CommonEcs.Goap {
 
             [ReadOnly]
             public ComponentLookup<GoapPlanner> allPlanners;
-
-            [ReadOnly]
-            public BufferLookup<RequiredCondition> allRequiredConditions;
             
             public void Execute(in ArchetypeChunk chunk, int unfilteredChunkIndex, bool useEnabledMask, in v128 chunkEnabledMask) {
                 NativeArray<ConditionResolver> resolvers = chunk.GetNativeArray(ref this.resolverHandle);
@@ -63,23 +56,11 @@ namespace CommonEcs.Goap {
 
                     // Set whether the condition is resolved or not
                     // Only planners that are resolving conditions need the required conditions buffer
+                    // The mask is only valid while the planner is resolving conditions
                     bool isResolved = planner.state != PlanningState.RESOLVING_CONDITIONS
-                        || !ContainsConditionId(this.allRequiredConditions[resolver.plannerEntity], resolver.conditionId);
+                        || !planner.requiredConditionsMask.IsSet(resolver.resultIndex);
                     chunk.SetComponentEnabled(ref this.resolvedEnableableType, i, isResolved);
                 }
-            }
-
-            // TODO Linear search for now. We can optimize this later by using a Bloom Filter.
-            private static bool ContainsConditionId(in DynamicBuffer<RequiredCondition> requiredConditions,
-                ConditionHashId conditionId) {
-                for (int i = 0; i < requiredConditions.Length; ++i) {
-                    if (requiredConditions[i].conditionId == conditionId) {
-                        // Found a required condition that's equal to the specified one
-                        return true;
-                    }
-                }
-
-                return false;
             }
         }
     }

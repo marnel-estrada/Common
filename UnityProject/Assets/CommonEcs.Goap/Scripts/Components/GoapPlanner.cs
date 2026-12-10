@@ -6,6 +6,11 @@ namespace CommonEcs.Goap {
     /// add to the same entity as the GoapPlanner
     /// </summary>
     public struct GoapPlanner : IComponentData {
+        // Bit i is set if the condition at index i of this planner's ConditionValueMap bucket
+        // is required by the current goal. Written by PopulateRequiredConditionsSystem and
+        // tested with ConditionResolver.resultIndex.
+        public BitMask128 requiredConditionsMask;
+        
         public ValueTypeOption<Condition> currentGoal;
 
         public readonly Entity agentEntity;

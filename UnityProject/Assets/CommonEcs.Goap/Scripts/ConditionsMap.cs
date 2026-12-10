@@ -47,7 +47,7 @@ namespace CommonEcs.Goap {
         /// <param name="id"></param>
         /// <returns></returns>
         public ValueTypeOption<bool> Find(in ConditionHashId id) {
-            return this.map.Find(this.bucket, id);
+            return ConditionValueMap.Find(ref this.bucket, id);
         }
         
         public ValueTypeOption<bool> Find(in FixedString64Bytes id) {

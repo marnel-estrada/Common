@@ -18,17 +18,19 @@ namespace CommonEcs.Goap {
         // Type handles
         private ComponentTypeHandle<GoapPlanner> plannerType;
         private BufferTypeHandle<RequiredCondition> requiredConditionType;
+        private BufferTypeHandle<ConditionValueMap.Entry> bucketType;
         private ComponentLookup<GoapAgent> allAgents;
 
         [BurstCompile]
         public void OnCreate(ref SystemState state) {
             this.query = new EntityQueryBuilder(Allocator.Temp)
-                .WithAll<GoapPlanner>()
-                .WithAllRW<RequiredCondition>()
+                .WithAllRW<GoapPlanner, RequiredCondition>()
+                .WithAll<ConditionValueMap.Entry>()
                 .Build(ref state);
 
-            this.plannerType = state.GetComponentTypeHandle<GoapPlanner>(true);
+            this.plannerType = state.GetComponentTypeHandle<GoapPlanner>();
             this.requiredConditionType = state.GetBufferTypeHandle<RequiredCondition>();
+            this.bucketType = state.GetBufferTypeHandle<ConditionValueMap.Entry>(true);
             this.allAgents = state.GetComponentLookup<GoapAgent>(true);
         }
 
@@ -36,11 +38,13 @@ namespace CommonEcs.Goap {
         public void OnUpdate(ref SystemState state) {
             this.plannerType.Update(ref state);
             this.requiredConditionType.Update(ref state);
+            this.bucketType.Update(ref state);
             this.allAgents.Update(ref state);
 
             PopulateJob populateJob = new() {
                 plannerType = this.plannerType,
                 requiredConditionType = this.requiredConditionType,
+                bucketType = this.bucketType,
                 allAgents = this.allAgents
             };
             state.Dependency = populateJob.ScheduleParallel(this.query, state.Dependency);
@@ -48,10 +52,11 @@ namespace CommonEcs.Goap {
         
         [BurstCompile]
         private struct PopulateJob : IJobChunk {
-            [ReadOnly]
             public ComponentTypeHandle<GoapPlanner> plannerType;
-            
             public BufferTypeHandle<RequiredCondition> requiredConditionType;
+            
+            [ReadOnly]
+            public BufferTypeHandle<ConditionValueMap.Entry> bucketType;
 
             [ReadOnly]
             public ComponentLookup<GoapAgent> allAgents;
@@ -59,6 +64,7 @@ namespace CommonEcs.Goap {
             public void Execute(in ArchetypeChunk chunk, int unfilteredChunkIndex, bool useEnabledMask, in v128 chunkEnabledMask) {
                 NativeArray<GoapPlanner> planners = chunk.GetNativeArray(ref this.plannerType);
                 BufferAccessor<RequiredCondition> requiredConditionsList = chunk.GetBufferAccessor(ref this.requiredConditionType);
+                BufferAccessor<ConditionValueMap.Entry> buckets = chunk.GetBufferAccessor(ref this.bucketType);
                 
                 // This is used to keep track of actions that were already added
                 NativeHashSet<int> addedActions = new(64, Allocator.Temp);
@@ -75,6 +81,11 @@ namespace CommonEcs.Goap {
                         addedActions.Clear();
                         DynamicBuffer<RequiredCondition> requiredConditions = requiredConditionsList[i];
                         Process(ref planner, ref requiredConditions, ref addedActions);
+                        
+                        // Convert to a mask indexed by bucket index so resolvers can check with their resultIndex
+                        DynamicBuffer<ConditionValueMap.Entry> bucket = buckets[i];
+                        planner.requiredConditionsMask = ToMask(ref requiredConditions, ref bucket);
+                        planners[i] = planner; // Modify
                     } else {
                         // Should have a current goal
                         throw new Exception("Planner is trying to plan but doesn't have a current goal.");
@@ -139,6 +150,20 @@ namespace CommonEcs.Goap {
                     AddPreconditions(ref requiredConditions, ref addedActions, domain, preconditions[i]);
                 }
             }
+
+            private static BitMask128 ToMask(ref DynamicBuffer<RequiredCondition> requiredConditions,
+                ref DynamicBuffer<ConditionValueMap.Entry> bucket) {
+                BitMask128 mask = new();
+                
+                for (int i = 0; i < requiredConditions.Length; i++) {
+                    int index = ConditionValueMap.IndexOf(ref bucket, requiredConditions[i].conditionId);
+                    if (index >= 0) {
+                        mask.Set(index);
+                    }
+                }
+
+                return mask;
+            } 
         }
     }
 }

@@ -13,7 +13,7 @@ namespace CommonEcs.Goap {
     public struct ConditionValueMap : IComponentData {
         private int count;
 
-        private const int MAX_COUNT = 128;
+        public const int MAX_COUNT = 128;
         private const int MAX_COUNT_MINUS_ONE = MAX_COUNT - 1;
         
         /// <summary>
@@ -119,8 +119,31 @@ namespace CommonEcs.Goap {
             
             // When probedIndex is None, it just means that the item is not in the HashMap
         }
+
+        /// <summary>
+        /// Returns the bucket index of the specified key, or -1 if it's not in the map.
+        /// Probing stops at the first empty slot. This is only valid because entries are never
+        /// removed from a ConditionValueMap during planning (Remove() is unused).
+        /// </summary>
+        public static int IndexOf(ref DynamicBuffer<Entry> bucket, in ConditionHashId key) {
+            int hashCode = key.GetHashCode();
+            for (int i = 0; i < MAX_COUNT; i++) {
+                // Same as (hashCode + i) % MAX_COUNT
+                int checkIndex = (hashCode + i) & MAX_COUNT_MINUS_ONE;
+                Entry entry = bucket[checkIndex];
+                if (!entry.HasValue) {
+                    return -1;
+                }
+
+                if (entry.HashCode == hashCode) {
+                    return checkIndex;
+                }
+            }
+
+            return -1;
+        }
         
-        public readonly ValueTypeOption<bool> Find(in DynamicBuffer<Entry> bucket, in ConditionHashId key) {
+        public static ValueTypeOption<bool> Find(ref DynamicBuffer<Entry> bucket, in ConditionHashId key) {
             int hashCode = key.GetHashCode();
             
             // This is the same as hashCode % MAX_COUNT
@@ -144,7 +167,7 @@ namespace CommonEcs.Goap {
             return ValueTypeOption<bool>.None;
         }
         
-        public bool Contains(in DynamicBuffer<Entry> bucket, in ConditionHashId key) {
+        public bool Contains(ref DynamicBuffer<Entry> bucket, in ConditionHashId key) {
             int hashCode = key.GetHashCode();
             
             // This is the same as hashCode % MAX_COUNT

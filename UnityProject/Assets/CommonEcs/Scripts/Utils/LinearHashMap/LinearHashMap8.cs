@@ -130,7 +130,7 @@ namespace CommonEcs {
             return ValueTypeOption<V>.None;
         }
 
-        public bool ContainsKey(in K key) {
+        public readonly bool ContainsKey(in K key) {
             int hashCode = key.GetHashCode();
             int bucketIndex = ComputeBucketIndex(hashCode);
             

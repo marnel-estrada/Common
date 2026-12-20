@@ -99,8 +99,7 @@ namespace Common {
             this.Dependency = updateJob.ScheduleParallel(this.updateQuery, this.Dependency);
 
             SortJob sortJob = new() {
-                masterList = this.container.masterList,
-                sortedIndices = this.container.sortedIndices
+                sweepPruneContainer = this.container
             };
             this.Dependency = sortJob.Schedule(this.Dependency);
             
@@ -230,14 +229,10 @@ namespace Common {
         
         [BurstCompile]
         private struct SortJob : IJob {
-            [ReadOnly]
-            public NativeList<SweepPruneItem> masterList;
+            public SweepPruneContainer sweepPruneContainer;
 
-            public NativeList<int> sortedIndices;
-            
             public void Execute() {
-                SweepPruneComparer comparer = new(this.masterList);
-                NativeContainerUtils.InsertionSort(ref this.sortedIndices, comparer);
+                this.sweepPruneContainer.SortNodes();
             }
         }
 

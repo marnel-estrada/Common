@@ -42,9 +42,7 @@ namespace CommonEcs {
                     continue;
                 }
                 
-                // Filter by the unmanaged id twin instead of the managed SpriteManager value.
-                // SetSharedComponentFilterManaged boxes the struct through Entities' managed
-                // hash/equals path every frame; the unmanaged filter allocates nothing.
+                // Process only the sprites that belong to the current manager
                 this.query.SetSharedComponentFilter(new SpriteManagerId(spriteManager.Id));
                 int count = this.query.CalculateEntityCount();
                 NativeArray<SortedSpriteEntry> entries = CollectionHelper.CreateNativeArray<SortedSpriteEntry>(count, WorldUpdateAllocator);

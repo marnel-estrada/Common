@@ -1,6 +1,4 @@
-﻿using System.Collections.Generic;
-
-using Unity.Burst;
+﻿using Unity.Burst;
 using Unity.Burst.Intrinsics;
 using Unity.Collections;
 using Unity.Entities;
@@ -16,9 +14,6 @@ namespace CommonEcs {
         private EntityQuery query;
         private ComponentTypeHandle<Sprite> spriteType;
 
-        private readonly List<SpriteManager> managers = new(1);
-        private readonly List<int> managerIndices = new(1);
-
         protected override void OnCreate() {
             this.query = GetEntityQuery(ComponentType.ReadOnly<Sprite>(), typeof(SpriteManager), 
                 ComponentType.Exclude<AlwaysUpdateMesh>());
@@ -31,9 +26,7 @@ namespace CommonEcs {
         private JobHandle OnUpdate(JobHandle inputDeps) {
             this.spriteType = GetComponentTypeHandle<Sprite>();
             
-            this.managers.Clear();
-            this.managerIndices.Clear();
-            this.EntityManager.GetAllUniqueSharedComponentsManaged(this.managers, this.managerIndices);
+            this.EntityManager.GetAllUniqueSharedComponents(out NativeList<SpriteManager> managers, Allocator.Temp);
             
             // Note here that we used NativeHashSet and pass it as parallel writer to the job
             // so that we can run the job in parallel. This is the safest way to do it.
@@ -54,8 +47,8 @@ namespace CommonEcs {
             job.ScheduleParallel(this.query, inputDeps).Complete();
 
             // Process the result
-            for (int i = 1; i < this.managers.Count; ++i) {
-                SpriteManager manager = this.managers[i];
+            for (int i = 1; i < managers.Length; ++i) {
+                SpriteManager manager = managers[i];
 
                 Entity owner = manager.Owner;
                 if (owner == Entity.Null) {

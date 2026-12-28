@@ -9,9 +9,9 @@ namespace CommonEcs {
         private EntityCommandBufferSystem commandBufferSystem;
 
         private EntityQuery query;
+        private EntityQuery layersWithoutBufferQuery;
         private SharedComponentTypeHandle<SpriteManager> spriteManagerType;
-
-        private SpriteLayerInstancesSystem layers;
+        private BufferLookup<SpriteManagerInLayer> managersInLayerLookup;
 
         protected override void OnCreate() {
             this.commandBufferSystem = this.GetOrCreateSystemManaged<EndSimulationEntityCommandBufferSystem>();
@@ -19,11 +19,22 @@ namespace CommonEcs {
             this.query = GetEntityQuery(typeof(SpriteManager), ComponentType.Exclude<Processed>(), 
                 ComponentType.Exclude<Sprite>());
             
-            this.layers = this.World.GetOrCreateSystemManaged<SpriteLayerInstancesSystem>();
+            this.layersWithoutBufferQuery = new EntityQueryBuilder(Allocator.Temp)
+                .WithAll<SpriteLayer>()
+                .WithNone<SpriteManagerInLayer>()
+                .Build(this);
         }
 
         protected override void OnUpdate() {
+            // Prepare the buffer of new layers so that code that creates layers doesn't have to add it.
+            // This is a structural change so it must be done before getting the handles.
+            if (!this.layersWithoutBufferQuery.IsEmpty) {
+                this.EntityManager.AddComponent(this.layersWithoutBufferQuery, 
+                    ComponentType.ReadWrite<SpriteManagerInLayer>());
+            }
+            
             this.spriteManagerType = GetSharedComponentTypeHandle<SpriteManager>();
+            this.managersInLayerLookup = GetBufferLookup<SpriteManagerInLayer>();
             NativeArray<ArchetypeChunk> chunks = this.query.ToArchetypeChunkArray(WorldUpdateAllocator);
 
             EntityCommandBuffer commandBuffer = this.commandBufferSystem.CreateCommandBuffer();
@@ -36,12 +47,12 @@ namespace CommonEcs {
         }
         
         private void Process(ArchetypeChunk chunk, ref EntityCommandBuffer commandBuffer) {
-            SpriteManager manager = chunk.GetSharedComponentManaged(this.spriteManagerType, this.EntityManager);
+            SpriteManager manager = chunk.GetSharedComponent(this.spriteManagerType);
             if (manager.SpriteLayerEntity != Entity.Null) {
                 // There's an assigned layer. We add the manager to such layer.
-                Maybe<SpriteLayer> result = this.layers.Get(manager.SpriteLayerEntity);
-                if (result.HasValue) {
-                    result.Value.spriteManagerEntities.Add(manager.Owner);
+                if (this.managersInLayerLookup.TryGetBuffer(manager.SpriteLayerEntity, 
+                        out DynamicBuffer<SpriteManagerInLayer> managersInLayer)) {
+                    managersInLayer.Add(new SpriteManagerInLayer(manager.Owner));
                 }
             }
             

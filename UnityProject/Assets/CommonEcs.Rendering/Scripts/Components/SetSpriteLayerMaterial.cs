@@ -9,7 +9,7 @@ using UnityEngine;
 namespace CommonEcs {
     public struct SetSpriteLayerMaterial : ISharedComponentData, IEquatable<SetSpriteLayerMaterial> {
         public readonly Entity layerEntity;
-        public readonly Material newMaterial;
+        public readonly UnityObjectRef<Material> newMaterial;
         
         private readonly int id;
         private static readonly IdGenerator GENERATOR = new IdGenerator(1);

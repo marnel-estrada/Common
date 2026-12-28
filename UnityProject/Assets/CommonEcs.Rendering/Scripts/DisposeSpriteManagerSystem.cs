@@ -1,6 +1,5 @@
 ﻿namespace CommonEcs {
-    using System.Collections.Generic;
-    
+    using Unity.Collections;
     using Unity.Entities;
 
     /// <summary>
@@ -8,19 +7,15 @@
     /// </summary>
     [UpdateInGroup(typeof(Rendering2dSystemGroup))]
     public partial class DisposeSpriteManagerSystem : SystemBase {
-        private readonly List<SpriteManager> managers = new(1);
-        private readonly List<int> managerIndices = new(1);
-        
         protected override void OnUpdate() {
         }
 
         protected override void OnDestroy() {
-            this.managers.Clear();
-            this.managerIndices.Clear();
-            this.EntityManager.GetAllUniqueSharedComponentsManaged(this.managers, this.managerIndices);
+            this.EntityManager.GetAllUniqueSharedComponents(out NativeList<SpriteManager> managers, Allocator.Temp);
             
-            for (int i = 1; i < this.managers.Count; ++i) {
-                this.managers[i].Dispose();
+            // Note here that we start at 1 because the first SpriteManager is the default value
+            for (int i = 1; i < managers.Length; ++i) {
+                managers[i].Dispose();
             }
         }
     }

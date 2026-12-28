@@ -4,7 +4,7 @@ using Unity.Collections;
 using Unity.Entities;
 
 namespace CommonEcs {    
-    public abstract partial class CollectSharedComponentsSystem<T> : SystemBase where T : struct, ISharedComponentData {
+    public abstract partial class CollectSharedComponentsSystem<T> : SystemBase where T : unmanaged, ISharedComponentData {
         public struct Collected : IComponentData {
         } 
 

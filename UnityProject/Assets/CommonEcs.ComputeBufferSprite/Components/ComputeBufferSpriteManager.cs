@@ -31,7 +31,6 @@ namespace CommonEcs {
         /// Adds a sprite. Returns the manager index of the sprite after adding.
         /// </summary>
         /// <param name="sprite"></param>
-        /// <param name="uvIndex"></param>
         /// <param name="position"></param>
         /// <param name="rotation"></param>
         /// <param name="scale"></param>

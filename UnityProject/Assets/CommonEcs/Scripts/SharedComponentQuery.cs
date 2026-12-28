@@ -1,6 +1,4 @@
-﻿using Common;
-
-using System.Collections.Generic;
+﻿using System.Collections.Generic;
 
 using Unity.Collections;
 using Unity.Entities;
@@ -9,7 +7,7 @@ namespace CommonEcs {
     /// <summary>
     /// A utility class that aids in SharedComponent chunk iteration
     /// </summary>
-    public class SharedComponentQuery<T> where T : struct, ISharedComponentData {
+    public class SharedComponentQuery<T> where T : unmanaged, ISharedComponentData {
         private readonly ComponentSystemBase system;
         private EntityManager entityManager;
     
@@ -32,7 +30,14 @@ namespace CommonEcs {
             
             this.sharedComponents.Clear();
             this.indices.Clear();
-            this.entityManager.GetAllUniqueSharedComponentsManaged(this.sharedComponents, this.indices);
+            this.entityManager.GetAllUniqueSharedComponents(out NativeList<T> uniqueComponents, 
+                out NativeList<int> uniqueIndices, Allocator.Temp);
+            
+            // We copy to lists since the temporary containers are only valid for the current frame
+            for (int i = 0; i < uniqueComponents.Length; i++) {
+                this.sharedComponents.Add(uniqueComponents[i]);
+                this.indices.Add(uniqueIndices[i]);
+            }
         }
     
         /// <summary>
@@ -42,10 +47,7 @@ namespace CommonEcs {
         /// <param name="chunk"></param>
         /// <returns></returns>
         public T GetSharedComponent(ref ArchetypeChunk chunk) {
-            int sharedComponentIndex = chunk.GetSharedComponentIndex(this.sharedComponentType);
-            int uniqueIndex = this.indices.IndexOf(sharedComponentIndex);
-            Assertion.IsTrue(uniqueIndex >= 0);
-            return this.sharedComponents[uniqueIndex];
+            return chunk.GetSharedComponent(this.sharedComponentType);
         }
         
         public IReadOnlyList<T> SharedComponents => this.sharedComponents;

@@ -6,96 +6,54 @@ using Unity.Entities;
 
 using UnityEngine;
 
-using Object = UnityEngine.Object;
-
 namespace CommonEcs {
     /// <summary>
     /// A shared component that holds a GameObject that has a MeshRenderer
     /// </summary>
     public struct MeshRendererVessel : ISharedComponentData, IEquatable<MeshRendererVessel> {
-        private readonly Internal internalInstance;
+        private readonly Entity spriteLayerEntity; // the layer that owns this vessel
+        private readonly UnityObjectRef<GameObject> gameObject;
+        private readonly UnityObjectRef<MeshFilter> meshFilter;
+        private readonly UnityObjectRef<MeshRenderer> meshRenderer;
         
         private readonly int id;
         private static readonly IdGenerator GENERATOR = new IdGenerator(1);
 
         public MeshRendererVessel(Entity spriteLayerEntity, string name, Material material, int layer, int sortingLayerId, int sortingOrder) {
             this.id = GENERATOR.Generate();
-            this.internalInstance = new Internal();
-            this.internalInstance.Init(spriteLayerEntity, name, this.id, material, layer, sortingLayerId, sortingOrder);
+            this.spriteLayerEntity = spriteLayerEntity;
+            
+            GameObject vesselObject = new($"MeshRendererVessel.{name}.{this.id}");
+            vesselObject.layer = layer;
+            this.gameObject = vesselObject;
+            
+            this.meshFilter = vesselObject.AddComponent<MeshFilter>();
+            
+            MeshRenderer renderer = vesselObject.AddComponent<MeshRenderer>();
+            renderer.material = material;
+            renderer.sortingLayerID = sortingLayerId;
+            renderer.sortingOrder = sortingOrder;
+            this.meshRenderer = renderer;
         }
         
         public Mesh Mesh {
-            get => this.internalInstance.Mesh;
+            get => this.meshFilter.Value.mesh;
 
-            set => this.internalInstance.Mesh = value;
+            set => this.meshFilter.Value.mesh = value;
         }
 
-        public Entity SpriteLayerEntity => this.internalInstance.SpriteLayerEntity;
+        public Entity SpriteLayerEntity => this.spriteLayerEntity;
 
         public Material Material {
-            get => this.internalInstance.Material;
+            get => this.meshRenderer.Value.material;
 
-            set => this.internalInstance.Material = value;
+            set => this.meshRenderer.Value.material = value;
         }
         
         public bool Enabled {
-            get => this.internalInstance.Enabled;
+            get => this.gameObject.Value.activeSelf;
 
-            set => this.internalInstance.Enabled = value;
-        }
-        
-        private class Internal {
-            private Entity spriteLayerEntity; // the layer that owns this vessel
-            private GameObject gameObject;
-            private MeshFilter meshFilter;
-            private MeshRenderer meshRenderer;
-
-            // Initializer
-            public void Init(Entity spriteLayerEntity, string name, int id, Material material, int layer,
-                int sortingLayerId, int sortingOrder) {
-                this.spriteLayerEntity = spriteLayerEntity;
-                
-                if (this.gameObject != null) {
-                    // A current one exists. Let's destroy it first.
-                    Clear();
-                }
-                
-                this.gameObject = new GameObject($"MeshRendererVessel.{name}.{id}");
-                this.gameObject.layer = layer;
-                this.meshFilter = this.gameObject.AddComponent<MeshFilter>();
-                
-                this.meshRenderer = this.gameObject.AddComponent<MeshRenderer>();
-                this.meshRenderer.material = material;
-                this.meshRenderer.sortingLayerID = sortingLayerId;
-                this.meshRenderer.sortingOrder = sortingOrder;
-            }
-
-            private void Clear() {
-                Object.Destroy(this.gameObject);
-                this.gameObject = null;
-                this.meshFilter = null;
-                this.meshRenderer = null;
-            }
-
-            public Mesh Mesh {
-                get => this.meshFilter.mesh;
-
-                set => this.meshFilter.mesh = value;
-            }
-
-            public Entity SpriteLayerEntity => this.spriteLayerEntity;
-
-            public Material Material {
-                get => this.meshRenderer.material;
-
-                set => this.meshRenderer.material = value;
-            }
-
-            public bool Enabled {
-                get => this.gameObject.activeSelf;
-
-                set => this.gameObject.SetActive(value);
-            }
+            set => this.gameObject.Value.SetActive(value);
         }
 
         public bool Equals(MeshRendererVessel other) {

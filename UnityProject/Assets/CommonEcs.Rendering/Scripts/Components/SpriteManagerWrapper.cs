@@ -41,7 +41,7 @@ namespace CommonEcs {
             spriteManager.Layer = this.gameObject.layer;
             spriteManager.SortingLayer = SortingLayer.GetLayerValueFromName(this.sortingLayerName); 
             spriteManager.AlwaysUpdateMesh = this.alwaysUpdateMesh;
-            this.entityManager.AddSharedComponentManaged(this.entity, spriteManager);
+            this.entityManager.AddSharedComponent(this.entity, spriteManager);
         }
         
         public Entity Entity {

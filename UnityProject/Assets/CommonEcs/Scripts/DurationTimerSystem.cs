@@ -46,7 +46,7 @@ namespace CommonEcs {
             for (int i = 1; i < timeReferences.Count; ++i) {
                 TimeReference timeReference = timeReferences[i];
                 
-                this.scaledQuery.SetSharedComponentFilterManaged(timeReference);
+                this.scaledQuery.SetSharedComponentFilter(timeReference);
                 float timeScale = TimeReferencePool.GetInstance().Get(timeReference.id).TimeScale;
 
                 ScaledJob job = new() {

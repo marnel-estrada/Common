@@ -38,7 +38,7 @@ namespace CommonEcs {
             JobHandle lastHandle = inputDeps;
             
             // Note here that we start counting from 1 since the first entry is always a default one
-            // In this case, SpriteManager.internal has not been allocated. So we get a NullPointerException
+            // In this case, the data of the manager has not been created. So we get a NullReferenceException
             // if we try to access the default entry at 0.
             for (int i = 1; i < spriteManagers.Count; ++i) {
                 SpriteManager manager = spriteManagers[i];
@@ -53,9 +53,7 @@ namespace CommonEcs {
                     continue;
                 }
 
-                // Filter by the unmanaged id twin instead of the managed SpriteManager value.
-                // SetSharedComponentFilterManaged boxes the struct through Entities' managed
-                // hash/equals path every frame; the unmanaged filter allocates nothing.
+                // Process only the sprites that belong to the current manager
                 this.query.SetSharedComponentFilter(new SpriteManagerId(manager.Id));
     
                 UpdateVerticesJob job = new() {

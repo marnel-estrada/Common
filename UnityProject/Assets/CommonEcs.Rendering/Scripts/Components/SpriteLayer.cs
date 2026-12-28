@@ -1,5 +1,6 @@
 ﻿using System;
 
+using Unity.Collections;
 using Unity.Entities;
 
 using UnityEngine;
@@ -10,12 +11,13 @@ namespace CommonEcs {
     /// <summary>
     /// A sprite layer is just a collection of sprite managers
     /// It handles more than one sprite manager in case of overflow
+    /// The entities of these sprite managers are in the SpriteManagerInLayer buffer of the layer entity
     /// </summary>
     public struct SpriteLayer : ISharedComponentData, IEquatable<SpriteLayer> {
         public Entity owner;
         
         // Common sprite manager values
-        public readonly Material material;
+        public readonly UnityObjectRef<Material> material;
         public readonly int allocationCount;
         public int layer; // This is the layer in Unity
         public bool alwaysUpdateMesh;
@@ -28,13 +30,11 @@ namespace CommonEcs {
         // different sortingOrder
         private int sortingOrder;
 
-        public readonly SimpleList<Entity> spriteManagerEntities;
-        
         private readonly int id;
         private static readonly IdGenerator ID_GENERATOR = new IdGenerator(1);
 
         // Can be optionally be set
-        private string name;
+        private FixedString64Bytes name;
 
         /// <summary>
         /// Initializer
@@ -46,7 +46,6 @@ namespace CommonEcs {
             this.owner = owner;
             this.material = material;
             this.allocationCount = allocationCount;
-            this.spriteManagerEntities = new SimpleList<Entity>(1);
             this.layer = 0;
             this.sortingLayer = 0;
             this.sortingLayerId = 0;
@@ -71,10 +70,11 @@ namespace CommonEcs {
 
         public string Name {
             get {
-                return this.name;
+                return this.name.ToString();
             }
             set {
-                this.name = value;
+                // Longer names are cut since this is only used for debugging
+                this.name.CopyFromTruncated(value ?? string.Empty);
             }
         }
 

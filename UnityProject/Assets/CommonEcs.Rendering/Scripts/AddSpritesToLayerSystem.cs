@@ -23,6 +23,7 @@ namespace CommonEcs {
         private ComponentTypeHandle<Sprite> spriteType;
         private ComponentTypeHandle<LocalToWorld> matrixType;
         private EntityTypeHandle entityType;
+        private BufferLookup<SpriteManagerInLayer> managersInLayerLookup;
 
         private SpriteLayerInstancesSystem layersSystem;
         private SpriteManagerInstancesSystem managersSystem;
@@ -50,6 +51,7 @@ namespace CommonEcs {
             this.spriteType = GetComponentTypeHandle<Sprite>();
             this.matrixType = GetComponentTypeHandle<LocalToWorld>(true);
             this.entityType = GetEntityTypeHandle();
+            this.managersInLayerLookup = GetBufferLookup<SpriteManagerInLayer>(true);
 
             NativeArray<ArchetypeChunk> chunks = this.query.ToArchetypeChunkArray(WorldUpdateAllocator);
             for (int i = 0; i < chunks.Length; ++i) {
@@ -87,7 +89,7 @@ namespace CommonEcs {
                 SpriteLayer spriteLayer = layer.Value;
 
                 // Resolve a SpriteManager with space
-                Maybe<SpriteManager> manager = ResolveAvailable(ref spriteLayer);
+                Maybe<SpriteManager> manager = ResolveAvailable(addToLayer.layerEntity);
                 if (manager.HasValue) {
                     // This means that the layer has an available manager
                     // We directly add the sprite to the said manager
@@ -117,20 +119,24 @@ namespace CommonEcs {
             spriteManager.SortingLayerId = spriteLayer.SortingLayerId;
             spriteManager.AlwaysUpdateMesh = spriteLayer.alwaysUpdateMesh;
             spriteManager.UseMeshRenderer = spriteLayer.useMeshRenderer;
-            commandBuffer.AddSharedComponentManaged(entity, spriteManager);
+            commandBuffer.AddSharedComponent(entity, spriteManager);
 
             if (spriteLayer.useMeshRenderer) {
                 // This means that the layer will use MeshRenderers in GameObjects to render the mesh
                 MeshRendererVessel vessel = new(spriteLayerEntity, spriteLayer.Name, spriteLayer.material, 
                     spriteLayer.layer, spriteLayer.SortingLayerId, spriteLayer.SortingOrder);
-                commandBuffer.AddSharedComponentManaged(entity, vessel);
+                commandBuffer.AddSharedComponent(entity, vessel);
             }
         }
 
-        private Maybe<SpriteManager> ResolveAvailable(ref SpriteLayer layer) {
-            for (int i = 0; i < layer.spriteManagerEntities.Count; ++i) {
-                Entity managerEntity = layer.spriteManagerEntities[i];
-                Maybe<SpriteManager> result = this.managersSystem.Get(managerEntity);
+        private Maybe<SpriteManager> ResolveAvailable(Entity layerEntity) {
+            if (!this.managersInLayerLookup.TryGetBuffer(layerEntity, 
+                    out DynamicBuffer<SpriteManagerInLayer> managersInLayer)) {
+                return Maybe<SpriteManager>.Nothing;
+            }
+            
+            for (int i = 0; i < managersInLayer.Length; ++i) {
+                Maybe<SpriteManager> result = this.managersSystem.Get(managersInLayer[i].managerEntity);
                 if (result.HasValue && result.Value.HasAvailableSpace) {
                     return new Maybe<SpriteManager>(result.Value);
                 }
@@ -154,10 +160,9 @@ namespace CommonEcs {
 
             // We add the shared component so that it can be filtered using such shared component
             // in other systems. For example, in SortRenderOrderSystem.
-            commandBuffer.AddSharedComponentManaged(this.entities[index], manager);
+            commandBuffer.AddSharedComponent(this.entities[index], manager);
 
-            // Also add the unmanaged id twin so systems can filter without boxing the managed
-            // SpriteManager value every frame (see SortRenderOrderSystem).
+            // Also add the id twin which systems use as filter (see SortRenderOrderSystem).
             commandBuffer.AddSharedComponent(this.entities[index], new SpriteManagerId(manager.Id));
         }
 

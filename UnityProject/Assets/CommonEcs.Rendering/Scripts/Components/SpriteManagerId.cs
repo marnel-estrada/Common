@@ -4,10 +4,7 @@ using Unity.Entities;
 
 namespace CommonEcs {
     /// <summary>
-    /// Unmanaged twin of <see cref="SpriteManager"/> used purely as a boxing-free query filter.
-    /// Filtering a query by the managed SpriteManager value goes through Entities' managed
-    /// hash/equals path which boxes the struct every call. Filtering by this unmanaged id instead
-    /// uses the memcmp path and allocates nothing.
+    /// Id twin of <see cref="SpriteManager"/> used purely as a query filter for the sprites of a manager.
     /// </summary>
     public readonly struct SpriteManagerId : ISharedComponentData, IEquatable<SpriteManagerId> {
         public readonly int id;

@@ -1,55 +1,54 @@
-using Common;
-
 using Unity.Burst;
+using Unity.Burst.Intrinsics;
 using Unity.Collections;
 using Unity.Entities;
 using Unity.Jobs;
 using Unity.Mathematics;
 using Unity.Transforms;
 
-using UnityEngine;
-using UnityEngine.Jobs;
-
 namespace CommonEcs {
-    [UpdateAfter(typeof(CollectedCommandsSystem))]
+    // This is in the same group as DurationTimerSystem so that the timers are already updated when this runs
     [UpdateAfter(typeof(DurationTimerSystem))]
-    [UpdateInGroup(typeof(PresentationSystemGroup))]
+    [UpdateInGroup(typeof(ScalableTimeSystemGroup))]
     public partial class MoveByDurationSystem : JobSystemBase {
         private EntityQuery query;
 
         protected override void OnCreate() {
-            this.query = GetEntityQuery(typeof(Transform), typeof(Move), typeof(DurationTimer), 
-                typeof(Active));
+            this.query = GetEntityQuery(typeof(LocalTransform), ComponentType.ReadOnly<Move>(), 
+                ComponentType.ReadOnly<DurationTimer>(), ComponentType.ReadOnly<Active>());
         }
 
         protected override JobHandle OnUpdate(JobHandle inputDeps) {
-            NativeArray<Move> moves = this.query.ToComponentDataArrayAsync<Move>(Allocator.TempJob, out JobHandle movesHandle);
-            NativeArray<DurationTimer> timers =
-                this.query.ToComponentDataArrayAsync<DurationTimer>(Allocator.TempJob, out JobHandle timersHandle);
-            JobHandle combinedHandle = JobHandle.CombineDependencies(movesHandle, timersHandle, inputDeps);
-            
-            Job job = new Job() {
-                moveArray = moves,
-                timers = timers
+            MoveJob job = new() {
+                transformType = GetComponentTypeHandle<LocalTransform>(),
+                moveType = GetComponentTypeHandle<Move>(true),
+                timerType = GetComponentTypeHandle<DurationTimer>(true)
             };
             
-            return job.Schedule(this.query.GetTransformAccessArray(), combinedHandle);
+            return job.ScheduleParallel(this.query, inputDeps);
         }
 
         [BurstCompile]
-        private struct Job : IJobParallelForTransform {
-            [ReadOnly]
-            [DeallocateOnJobCompletion]
-            public NativeArray<Move> moveArray;
+        private struct MoveJob : IJobChunk {
+            public ComponentTypeHandle<LocalTransform> transformType;
             
             [ReadOnly]
-            [DeallocateOnJobCompletion]
-            public NativeArray<DurationTimer> timers;
+            public ComponentTypeHandle<Move> moveType;
             
-            public void Execute(int index, TransformAccess transform) {
-                DurationTimer timer = this.timers[index];
-                Move move = this.moveArray[index];
-                transform.position = math.lerp(move.positionFrom, move.positionTo, timer.Ratio);
+            [ReadOnly]
+            public ComponentTypeHandle<DurationTimer> timerType;
+            
+            public void Execute(in ArchetypeChunk chunk, int unfilteredChunkIndex, bool useEnabledMask, in v128 chunkEnabledMask) {
+                NativeArray<LocalTransform> transforms = chunk.GetNativeArray(ref this.transformType);
+                NativeArray<Move> moves = chunk.GetNativeArray(ref this.moveType);
+                NativeArray<DurationTimer> timers = chunk.GetNativeArray(ref this.timerType);
+
+                ChunkEntityEnumerator enumerator = new(useEnabledMask, chunkEnabledMask, chunk.Count);
+                while (enumerator.NextEntityIndex(out int i)) {
+                    Move move = moves[i];
+                    float3 newPosition = math.lerp(move.positionFrom, move.positionTo, timers[i].Ratio);
+                    transforms[i] = transforms[i].WithPosition(newPosition); // Modify
+                }
             }
         }
     }

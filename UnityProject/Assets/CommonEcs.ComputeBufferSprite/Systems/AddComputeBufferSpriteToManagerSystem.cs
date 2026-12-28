@@ -1,5 +1,4 @@
-﻿using System.Collections.Generic;
-using Unity.Collections;
+﻿using Unity.Collections;
 using Unity.Entities;
 using Unity.Mathematics;
 using Unity.Transforms;
@@ -11,13 +10,9 @@ namespace CommonEcs {
     /// </summary>
     [UpdateInGroup(typeof(PresentationSystemGroup))]
     public partial class AddComputeBufferSpriteToManagerSystem : SystemBase {
-        private SharedComponentQuery<ComputeBufferSpriteManager> spriteManagerQuery;
         private EntityQuery spritesQuery;
 
         protected override void OnCreate() {
-            this.spriteManagerQuery = 
-                new SharedComponentQuery<ComputeBufferSpriteManager>(this, this.EntityManager);
-            
             this.spritesQuery = new EntityQueryBuilder(Allocator.Temp)
                 .WithAll<ComputeBufferSprite>()
                 .WithAll<ComputeBufferSpriteLayer>()
@@ -36,14 +31,14 @@ namespace CommonEcs {
         private ComponentTypeHandle<LocalToWorld> worldTransformType;
 
         protected override void OnUpdate() {
-            this.spriteManagerQuery.Update();
-            IReadOnlyList<ComputeBufferSpriteManager> spriteManagers = this.spriteManagerQuery.SharedComponents;
-            if (spriteManagers.Count <= 1) {
+            this.EntityManager.GetAllUniqueSharedComponents(
+                out NativeList<ComputeBufferSpriteManager> spriteManagers, Allocator.Temp);
+            if (spriteManagers.Length <= 1) {
                 return; // There are no sprite managers yet. Note that the one at zero does not count.
             }
             
             // Note here that we start counting from 1 since the first entry is always a default one
-            // In this case, SpriteManager.internal has not been allocated. So we get a NullPointerException
+            // In this case, the data of the manager has not been created. So we get a NullReferenceException
             // if we try to access the default entry at 0.
             ComputeBufferSpriteManager spriteManager = spriteManagers[1];
 
@@ -55,8 +50,8 @@ namespace CommonEcs {
             this.localTransformType = GetComponentTypeHandle<LocalTransform>(true);
             this.worldTransformType = GetComponentTypeHandle<LocalToWorld>(true);
 
-            // We can't use Burst compiled jobs here since the Internal class of the sprite
-            // manager is a class
+            // We can't use Burst compiled jobs here since the data of the sprite
+            // manager is a managed object
             NativeArray<ArchetypeChunk> chunks = this.spritesQuery.ToArchetypeChunkArray(WorldUpdateAllocator);
             EntityCommandBuffer commandBuffer = new(WorldUpdateAllocator);
 

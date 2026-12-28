@@ -1,5 +1,4 @@
-﻿using System.Collections.Generic;
-using Common;
+﻿using Common;
 using CommonEcs.Math;
 using Unity.Burst;
 using Unity.Burst.Intrinsics;
@@ -21,12 +20,8 @@ namespace CommonEcs {
     [UpdateBefore(typeof(UpdateComputeBufferSpriteUvIndicesSystem))]
     public partial class IdentifyComputeBufferSpriteChangedSystem : SystemBase {
         private EntityQuery spritesQuery;
-        
-        private SharedComponentQuery<ComputeBufferSpriteManager> spriteManagerQuery;
 
         protected override void OnCreate() {
-            this.spriteManagerQuery = new SharedComponentQuery<ComputeBufferSpriteManager>(this, this.EntityManager);
-            
             // Note here that we only consider sprites where Changed was not enabled yet
             this.spritesQuery = new EntityQueryBuilder(Allocator.Temp)
                 .WithAll<ComputeBufferSprite>()
@@ -39,11 +34,15 @@ namespace CommonEcs {
         }
         
         protected override void OnUpdate() {
-            this.spriteManagerQuery.Update();
-            IReadOnlyList<ComputeBufferSpriteManager> spriteManagers = this.spriteManagerQuery.SharedComponents;
+            this.EntityManager.GetAllUniqueSharedComponents(
+                out NativeList<ComputeBufferSpriteManager> spriteManagers, Allocator.Temp);
+            if (spriteManagers.Length <= 1) {
+                // No sprite managers were created yet or they were already destroyed
+                return;
+            }
             
             // Note here that we start counting from 1 since the first entry is always a default one
-            // In this case, SpriteManager.internal has not been allocated. So we get a NullPointerException
+            // In this case, the data of the manager has not been created. So we get a NullReferenceException
             // if we try to access the default entry at 0.
             ComputeBufferSpriteManager spriteManager = spriteManagers[1];
             

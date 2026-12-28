@@ -9,23 +9,16 @@ using UnityEngine;
 namespace CommonEcs {
     [UpdateInGroup(typeof(PresentationSystemGroup))]
     public partial class DrawComputeBufferSpritesSystem : SystemBase {
-        private SharedComponentQuery<ComputeBufferSpriteManager> spriteManagerQuery;
-
-        protected override void OnCreate() {
-            this.spriteManagerQuery = 
-                new SharedComponentQuery<ComputeBufferSpriteManager>(this, this.EntityManager);
-        }
-        
         private static readonly Bounds BOUNDS = new(Vector2.zero, Vector3.one * 100);
 
         protected override void OnUpdate() {
-            this.spriteManagerQuery.Update();
-            IReadOnlyList<ComputeBufferSpriteManager> spriteManagers = this.spriteManagerQuery.SharedComponents;
+            this.EntityManager.GetAllUniqueSharedComponents(
+                out NativeList<ComputeBufferSpriteManager> spriteManagers, Allocator.Temp);
             
             // Note here that we start counting from 1 since the first entry is always a default one
-            // In this case, SpriteManager.internal has not been allocated. So we get a NullPointerException
+            // In this case, the data of the manager has not been created. So we get a NullReferenceException
             // if we try to access the default entry at 0.
-            for (int i = 1; i < spriteManagers.Count; i++) {
+            for (int i = 1; i < spriteManagers.Length; i++) {
                 ComputeBufferSpriteManager spriteManager = spriteManagers[i];
                 SortIndices(ref spriteManager);
                 spriteManager.Draw(BOUNDS);

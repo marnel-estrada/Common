@@ -6,8 +6,7 @@ using Unity.Entities;
 namespace CommonEcs {
     /// <summary>
     /// A system that sets the owner to each SpriteManager
-    /// We did this way because in SpriteLayer, we are creating a SpriteManager through a command buffer
-    /// in which we can't get an entity during creation.
+    /// We did it this way so that code that creates a SpriteManager doesn't have to set the owner itself.
     /// </summary>
     [UpdateBefore(typeof(AddSpriteManagerToLayerSystem))]
     [UpdateInGroup(typeof(Rendering2dSystemGroup))]

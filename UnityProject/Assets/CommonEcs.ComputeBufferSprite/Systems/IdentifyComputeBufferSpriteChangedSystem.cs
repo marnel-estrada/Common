@@ -6,7 +6,6 @@ using Unity.Collections;
 using Unity.Entities;
 using Unity.Mathematics;
 using Unity.Transforms;
-using UnityEngine;
 
 namespace CommonEcs {
     /// <summary>
@@ -53,12 +52,9 @@ namespace CommonEcs {
                 localTransformType = SystemAPI.GetComponentTypeHandle<LocalTransform>(),
                 worldTransformType = SystemAPI.GetComponentTypeHandle<LocalToWorld>(),
                 changedType = SystemAPI.GetComponentTypeHandle<ComputeBufferSprite.Changed>(),
-                translationsAndScales = spriteManager.TranslationsAndScales,
-                rotations = spriteManager.Rotations,
-                sizes = spriteManager.Sizes,
-                pivots = spriteManager.Pivots,
-                colors = spriteManager.Colors,
-                layerOrderArray = spriteManager.LayerOrderArray,
+                float4Values = spriteManager.Float4Values,
+                sizesAndPivots = spriteManager.SizesAndPivots,
+                intValues = spriteManager.IntValues,
                 lastSystemVersion = this.LastSystemVersion
             };
             this.Dependency = trackChangedJob.ScheduleParallel(this.spritesQuery, this.Dependency);
@@ -84,22 +80,13 @@ namespace CommonEcs {
             public ComponentTypeHandle<ComputeBufferSprite.Changed> changedType;
             
             [ReadOnly]
-            public NativeArray<float4> translationsAndScales;
+            public NativeArray<float4> float4Values;
+
+            [ReadOnly]
+            public NativeArray<float2> sizesAndPivots;
             
             [ReadOnly]
-            public NativeArray<float4> rotations;
-
-            [ReadOnly]
-            public NativeArray<float2> sizes;
-
-            [ReadOnly]
-            public NativeArray<float2> pivots;
-            
-            [ReadOnly]
-            public NativeArray<Color> colors;
-
-            [ReadOnly]
-            public NativeArray<int> layerOrderArray;
+            public NativeArray<int> intValues;
             
             public uint lastSystemVersion;
             
@@ -127,7 +114,8 @@ namespace CommonEcs {
                     // Check position and rotation
                     // Note here that we zero out z because it will always be set with another
                     // value depending on the sprite's layer.
-                    float4 translationAndScaleInManager = this.translationsAndScales[managerIndex];
+                    int float4Index = managerIndex * 3;
+                    float4 translationAndScaleInManager = this.float4Values[float4Index];
                     float3 positionInManager = new(translationAndScaleInManager.xy, 0);
                     float3 position = worldTransform.Position;
                     if (!position.TolerantEquals(positionInManager)) {
@@ -136,7 +124,7 @@ namespace CommonEcs {
                         continue;
                     }
 
-                    float4 rotationInManager = this.rotations[managerIndex];
+                    float4 rotationInManager = this.float4Values[float4Index + 1];
                     quaternion rotation = worldTransform.Rotation;
                     if (!rotation.value.TolerantEquals(rotationInManager)) {
                         // Changed rotation
@@ -154,7 +142,8 @@ namespace CommonEcs {
                     }
                     
                     // Check size
-                    float2 sizeInManager = this.sizes[managerIndex];
+                    int sizeIndex = managerIndex << 1;
+                    float2 sizeInManager = this.sizesAndPivots[sizeIndex];
                     float2 size = sprite.size;
                     if (!size.TolerantEquals(sizeInManager)) {
                         // Changed size
@@ -163,7 +152,7 @@ namespace CommonEcs {
                     }
                     
                     // Check pivot
-                    float2 pivotInManager = this.pivots[managerIndex];
+                    float2 pivotInManager = this.sizesAndPivots[sizeIndex + 1];
                     float2 pivot = sprite.pivot;
                     if (!pivot.TolerantEquals(pivotInManager)) {
                         // Changed pivot
@@ -172,15 +161,15 @@ namespace CommonEcs {
                     }
                     
                     // Check color
-                    Color colorInManager = this.colors[managerIndex];
-                    if (!sprite.color.TolerantEquals(colorInManager)) {
+                    float4 colorInManager = this.float4Values[float4Index + 2];
+                    if (!sprite.ColorAsFloat4.TolerantEquals(colorInManager)) {
                         // Changed color
                         chunk.SetComponentEnabled(ref this.changedType, i, true);
                         continue;
                     }
                     
                     // Check layer order
-                    int layerOrderInManager = this.layerOrderArray[managerIndex];
+                    int layerOrderInManager = this.intValues[(managerIndex * 3) + 2];
                     if (sprite.layerOrder != layerOrderInManager) {
                         // Change layer in order
                         chunk.SetComponentEnabled(ref this.changedType, i, true);

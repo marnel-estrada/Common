@@ -30,18 +30,18 @@
             sampler2D _MainTex;
             fixed _Cutoff;
 
-            // Section size of the packed buffers
             // Note that we pack buffers of the same type to reduce the amount of StructuredBuffer
             // It was done this way since on web builds, some environments may only support 8 StructuredBuffers
-            int _Capacity;
 
-            // [0, cap) translationAndScale (xyz position, w scale), [cap, cap * 2) rotation, [cap * 2, cap * 3) color
+            // Values are next to each other per sprite:
+            // [index * 3] translationAndScale (xyz position, w scale), [index * 3 + 1] rotation, [index * 3 + 2] color
             StructuredBuffer<float4> float4Buffer;
 
-            // [0, cap) size, [cap, cap * 2) pivot
+            // Size and pivot are next to each other per sprite: [index * 2] size, [index * 2 + 1] pivot
             StructuredBuffer<float2> float2Buffer;
 
-            // [0, cap) sortedIndices, [cap, cap * 2) active (1 active, 0 inactive), [cap * 2, cap * 3) layerOrder
+            // Values are next to each other:
+            // [instanceID * 3] sortedIndex, [index * 3 + 1] active (1 active, 0 inactive), [index * 3 + 2] layerOrder
             StructuredBuffer<int> intBuffer;
             
             // Note here that uvBuffer is only the available UV coordinates
@@ -83,29 +83,33 @@
             }
 
             v2f vert(appdata_full v, uint instanceID : SV_InstanceID) {
-                uint sortedIndex = intBuffer[instanceID];
+                uint sortedIndex = intBuffer[instanceID * 3];
                 
                 // pivot
-                float2 pivot = float2Buffer[_Capacity + sortedIndex];
+                uint sizeIndex = sortedIndex << 1;
+                float2 pivot = float2Buffer[sizeIndex + 1];
                 v.vertex = v.vertex - float4(pivot, 0, 0);
                 
                 // size
-                float2 size = float2Buffer[sortedIndex];
+                float2 size = float2Buffer[sizeIndex];
                 v.vertex.x = v.vertex.x * size.x;
                 v.vertex.y = v.vertex.y * size.y;
                 
+                // float4Buffer and intBuffer both have three values per sprite
+                uint valuesIndex = sortedIndex * 3;
+                
                 // rotate the vertex (rotate at center)
-                float4 quaternion = float4Buffer[_Capacity + sortedIndex];
+                float4 quaternion = float4Buffer[valuesIndex + 1];
                 v.vertex = mul(v.vertex, quaternionToMatrix(quaternion));
                 
                 // scale it
-                float4 translationAndScale = float4Buffer[sortedIndex];
+                float4 translationAndScale = float4Buffer[valuesIndex];
                 float scale = translationAndScale.w;
                 float3 worldPosition = translationAndScale.xyz + (v.vertex.xyz * scale);
 
                 // layer order
                 // We multiply by negative value here because higher order means to be rendered later
-                int layerOrder = intBuffer[_Capacity * 2 + sortedIndex];
+                int layerOrder = intBuffer[valuesIndex + 2];
                 worldPosition.z = worldPosition.z + (layerOrder * -0.001);
                 
                 v2f o;
@@ -118,8 +122,8 @@
                 float4 uv = uvBuffer[uvIndex];
                 o.uv =  v.texcoord * uv.xy + uv.zw;
                 
-				o.color = float4Buffer[_Capacity * 2 + sortedIndex];
-                o.color.a = o.color.a * intBuffer[_Capacity + sortedIndex];
+				o.color = float4Buffer[valuesIndex + 2];
+                o.color.a = o.color.a * intBuffer[valuesIndex + 1];
                 return o;
             }
 

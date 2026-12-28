@@ -25,6 +25,11 @@ namespace CommonEcs {
         public float Height => this.size.y;
 
         /// <summary>
+        /// The color in the type that the sprite manager stores
+        /// </summary>
+        public float4 ColorAsFloat4 => new(this.color.r, this.color.g, this.color.b, this.color.a);
+
+        /// <summary>
         /// An IEnableableComponent that we use to mark a sprite as changed. Systems can
         /// then filter for this.
         /// </summary>

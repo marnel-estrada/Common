@@ -61,14 +61,22 @@ namespace CommonEcs {
             this.data.Value.Draw(bounds);
         }
 
-        public NativeArray<float4> TranslationsAndScales => this.data.Value.translationsAndScales;
-        public NativeArray<float4> Rotations => this.data.Value.rotations;
-        public NativeArray<float2> Sizes => this.data.Value.sizes;
-        public NativeArray<float2> Pivots => this.data.Value.pivots;
-        public NativeArray<Color> Colors => this.data.Value.colors;
-        public NativeArray<int> ActiveArray => this.data.Value.activeArray;
-        public NativeArray<int> LayerOrderArray => this.data.Value.layerOrderArray;
-        public NativeArray<int> SortedIndices => this.data.Value.sortedIndices;
+        /// <summary>
+        /// Each sprite has three consecutive values starting at managerIndex * 3:
+        /// translation and scale, rotation, then color
+        /// </summary>
+        public NativeArray<float4> Float4Values => this.data.Value.float4Values;
+        
+        /// <summary>
+        /// The size is at managerIndex * 2 and the pivot is at (managerIndex * 2) + 1
+        /// </summary>
+        public NativeArray<float2> SizesAndPivots => this.data.Value.sizesAndPivots;
+        
+        /// <summary>
+        /// Each index has three consecutive values starting at index * 3:
+        /// sorted index, active (1 or 0), then layer order
+        /// </summary>
+        public NativeArray<int> IntValues => this.data.Value.intValues;
 
         public void Remove(int managerIndex) {
             this.data.Value.Remove(managerIndex);

@@ -4,7 +4,6 @@ using Unity.Collections;
 using Unity.Entities;
 using Unity.Mathematics;
 using Unity.Transforms;
-using UnityEngine;
 
 namespace CommonEcs {
     /// <summary>
@@ -48,13 +47,9 @@ namespace CommonEcs {
                 localTransformType = GetComponentTypeHandle<LocalTransform>(),
                 worldTransformType = GetComponentTypeHandle<LocalToWorld>(),
                 activeType = GetComponentTypeHandle<Active>(),
-                translationsAndScales = spriteManager.TranslationsAndScales,
-                rotations = spriteManager.Rotations,
-                sizes = spriteManager.Sizes,
-                pivots = spriteManager.Pivots,
-                colors = spriteManager.Colors,
-                layerOrderArray = spriteManager.LayerOrderArray,
-                activeArray = spriteManager.ActiveArray
+                float4Values = spriteManager.Float4Values,
+                sizesAndPivots = spriteManager.SizesAndPivots,
+                intValues = spriteManager.IntValues
             };
             this.Dependency = updateSpritesJob.ScheduleParallel(this.spritesQuery, this.Dependency);
         }
@@ -83,25 +78,13 @@ namespace CommonEcs {
             public ComponentTypeHandle<Active> activeType;
             
             [NativeDisableParallelForRestriction]
-            public NativeArray<float4> translationsAndScales;
+            public NativeArray<float4> float4Values;
 
             [NativeDisableParallelForRestriction]
-            public NativeArray<float4> rotations;
-
-            [NativeDisableParallelForRestriction]
-            public NativeArray<float2> sizes;
-
-            [NativeDisableParallelForRestriction]
-            public NativeArray<float2> pivots;
+            public NativeArray<float2> sizesAndPivots;
             
             [NativeDisableParallelForRestriction]
-            public NativeArray<Color> colors;
-
-            [NativeDisableParallelForRestriction]
-            public NativeArray<int> layerOrderArray;
-            
-            [NativeDisableParallelForRestriction]
-            public NativeArray<int> activeArray;
+            public NativeArray<int> intValues;
             
             public void Execute(in ArchetypeChunk chunk, int unfilteredChunkIndex, bool useEnabledMask, in v128 chunkEnabledMask) {
                 NativeArray<ComputeBufferSprite> sprites = chunk.GetNativeArray(ref this.spriteType);
@@ -116,32 +99,33 @@ namespace CommonEcs {
                     LocalToWorld worldTransform = worldTransforms[i];
                     
                     int spriteManagerIndex = managerAddedComponents[i].managerIndex;
+                    int float4Index = spriteManagerIndex * 3;
                     
                     // Position
                     // We negate the layer value since sprites at a higher layer should be at the front more
                     float3 position = worldTransform.Position;
                     position.z += ComputeBufferSpriteUtils.ComputeZPos(layer.value, position.y);
                     LocalTransform localTransform = localTransforms[i];
-                    this.translationsAndScales[spriteManagerIndex] = new float4(position, localTransform.Scale);
+                    this.float4Values[float4Index] = new float4(position, localTransform.Scale);
                     
                     // Rotation
-                    this.rotations[spriteManagerIndex] = worldTransform.Rotation.value;
+                    this.float4Values[float4Index + 1] = worldTransform.Rotation.value;
                     
-                    // Size
-                    this.sizes[spriteManagerIndex] = sprite.size;
-                    
-                    // Pivot
-                    this.pivots[spriteManagerIndex] = sprite.pivot;
+                    // Size and pivot
+                    int sizeIndex = spriteManagerIndex << 1;
+                    this.sizesAndPivots[sizeIndex] = sprite.size;
+                    this.sizesAndPivots[sizeIndex + 1] = sprite.pivot;
                     
                     // Color
-                    this.colors[spriteManagerIndex] = sprite.color;
+                    this.float4Values[float4Index + 2] = sprite.ColorAsFloat4;
                     
                     // LayerOrder
-                    this.layerOrderArray[spriteManagerIndex] = sprite.layerOrder;
+                    int intIndex = spriteManagerIndex * 3;
+                    this.intValues[intIndex + 2] = sprite.layerOrder;
                     
                     // Active
                     bool isActive = chunk.IsComponentEnabled(ref this.activeType, i);
-                    this.activeArray[spriteManagerIndex] = isActive ? 1 : 0;
+                    this.intValues[intIndex + 1] = isActive ? 1 : 0;
                 }
             }
         }

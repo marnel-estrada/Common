@@ -14,30 +14,30 @@ namespace CommonEcs {
         private ComputeBuffer uvBuffer;
         private NativeArray<float4> uvValues;
         
-        // Packed buffers. Each holds sections of capacity length so that the shader stays within
+        // Packed buffers. Values of the same type share a buffer so that the shader stays within
         // WebGPU's limit of 8 storage buffers per shader stage.
-        // float4Buffer: translationsAndScales | rotations | colors
-        // float2Buffer: sizes | pivots
-        // intBuffer: sortedIndices | activeArray | layerOrderArray
+        // float4Buffer: float4Values (translationAndScale, rotation, and color are next to each other per sprite)
+        // float2Buffer: sizesAndPivots (size and pivot are next to each other per sprite)
+        // intBuffer: intValues (sortedIndex, active, and layerOrder are next to each other per sprite)
         private ComputeBuffer float4Buffer;
         private ComputeBuffer float2Buffer;
         private ComputeBuffer intBuffer;
         
-        // Matrix here is a compressed transform information
-        // xy is the position, z is rotation, w is the scale
-        // private ComputeBuffer translationAndScaleBuffer;
-        public NativeArray<float4> translationsAndScales;
-        public NativeArray<float4> rotations;
-        public NativeArray<float2> sizes;
-        public NativeArray<float2> pivots;
-        public NativeArray<Color> colors;
-        public NativeArray<int> activeArray;
-        public NativeArray<int> layerOrderArray;
+        // Each sprite has three consecutive values starting at managerIndex * 3:
+        // [0] translation and scale (xyz is the position, w is the scale)
+        // [1] rotation (quaternion)
+        // [2] color
+        public NativeArray<float4> float4Values;
 
-        // We need this to index in each buffer such that we don't need to sort each
-        // The sorted order will be stored here
-        // private ComputeBuffer sortedIndicesBuffer;
-        public NativeArray<int> sortedIndices;
+        // The size is at managerIndex * 2 and the pivot is at (managerIndex * 2) + 1
+        public NativeArray<float2> sizesAndPivots;
+        
+        // Each index has three consecutive values starting at index * 3:
+        // [0] sorted index. The index here is the draw order and the value is the manager index of the sprite to draw.
+        //     We need this so that we don't need to sort each buffer. This is set in DrawComputeBufferSpritesSystem.
+        // [1] active (1 active, 0 inactive). The index here is the manager index.
+        // [2] layer order. The index here is the manager index.
+        public NativeArray<int> intValues;
         
         private uint[] args;
         private ComputeBuffer argsBuffer;
@@ -64,7 +64,6 @@ namespace CommonEcs {
         private int float4BufferId;
         private int float2BufferId;
         private int intBufferId;
-        private int capacityId;
         
         public void Init(Material material, NativeArray<float4> uvValues, int initialCapacity) {
             // Prevents the instance from being destroyed on scene change or by Resources.UnloadUnusedAssets().
@@ -82,21 +81,17 @@ namespace CommonEcs {
             this.uvValues.CopyFrom(uvValues);
             this.uvBuffer.SetData(this.uvValues);
             
-            this.translationsAndScales = new NativeArray<float4>(this.capacity, Allocator.Persistent);
-            this.rotations = new NativeArray<float4>(this.capacity, Allocator.Persistent);
-            this.sizes = new NativeArray<float2>(this.capacity, Allocator.Persistent);
-            this.pivots = new NativeArray<float2>(this.capacity, Allocator.Persistent);
-            this.colors = new NativeArray<Color>(this.capacity, Allocator.Persistent);
-            this.activeArray = new NativeArray<int>(this.capacity, Allocator.Persistent);
-            this.layerOrderArray = new NativeArray<int>(this.capacity, Allocator.Persistent);
-            this.sortedIndices = new NativeArray<int>(this.capacity, Allocator.Persistent);
+            this.float4Values = new NativeArray<float4>(this.capacity * 3, Allocator.Persistent);
+            
+            this.sizesAndPivots = new NativeArray<float2>(this.capacity << 1, Allocator.Persistent);
+            
+            this.intValues = new NativeArray<int>(this.capacity * 3, Allocator.Persistent);
             
             // Prepare the shader IDs
             this.uvBufferId = Shader.PropertyToID("uvBuffer");
             this.float4BufferId = Shader.PropertyToID("float4Buffer");
             this.float2BufferId = Shader.PropertyToID("float2Buffer");
             this.intBufferId = Shader.PropertyToID("intBuffer");
-            this.capacityId = Shader.PropertyToID("_Capacity");
 
             CreatePackedBuffers();
             UploadPackedBuffers();
@@ -121,16 +116,11 @@ namespace CommonEcs {
 
         private void UploadPackedBuffers() {
             int c = this.capacity;
-            this.float4Buffer.SetData(this.translationsAndScales, 0, 0, c);
-            this.float4Buffer.SetData(this.rotations, 0, c, c);
-            this.float4Buffer.SetData(this.colors, 0, c * 2, c);
+            this.float4Buffer.SetData(this.float4Values, 0, 0, c * 3);
             
-            this.float2Buffer.SetData(this.sizes, 0, 0, c);
-            this.float2Buffer.SetData(this.pivots, 0, c, c);
+            this.float2Buffer.SetData(this.sizesAndPivots, 0, 0, c << 1);
             
-            this.intBuffer.SetData(this.sortedIndices, 0, 0, c);
-            this.intBuffer.SetData(this.activeArray, 0, c, c);
-            this.intBuffer.SetData(this.layerOrderArray, 0, c * 2, c);
+            this.intBuffer.SetData(this.intValues, 0, 0, c * 3);
         }
 
         private void SetMaterialParameters() {
@@ -138,7 +128,6 @@ namespace CommonEcs {
             this.material.SetBuffer(this.float4BufferId, this.float4Buffer);
             this.material.SetBuffer(this.float2BufferId, this.float2Buffer);
             this.material.SetBuffer(this.intBufferId, this.intBuffer);
-            this.material.SetInteger(this.capacityId, this.capacity);
 
             for (int i = 0; i < this.uvIndicesBuffers.Count; i++) {
                 this.uvIndicesBuffers[i].SetBuffer(this.material);
@@ -161,14 +150,11 @@ namespace CommonEcs {
             this.argsBuffer.Release();
             
             this.uvValues.Dispose();
-            this.translationsAndScales.Dispose();
-            this.rotations.Dispose();
-            this.sizes.Dispose();
-            this.pivots.Dispose();
-            this.colors.Dispose();
-            this.activeArray.Dispose();
-            this.layerOrderArray.Dispose();
-            this.sortedIndices.Dispose();
+            this.float4Values.Dispose();
+            
+            this.sizesAndPivots.Dispose();
+            
+            this.intValues.Dispose();
             
             this.inactiveList.Dispose();
             
@@ -223,14 +209,16 @@ namespace CommonEcs {
         }
 
         private void InternalAdd(ref ComputeBufferSprite sprite, int managerIndex, float3 position, quaternion rotation, float scale) {
-            this.translationsAndScales[managerIndex] = new float4(position, scale);
-            this.rotations[managerIndex] = rotation.value;
-            this.sizes[managerIndex] = sprite.size;
-            this.pivots[managerIndex] = sprite.pivot;
-            this.colors[managerIndex] = sprite.color;
+            int float4Index = managerIndex * 3;
+            this.float4Values[float4Index] = new float4(position, scale);
+            this.float4Values[float4Index + 1] = rotation.value;
+            this.float4Values[float4Index + 2] = sprite.ColorAsFloat4;
 
-            // We do this for now but this should be sorted before rendering
-            this.sortedIndices[managerIndex] = managerIndex;
+            int sizeIndex = managerIndex << 1;
+            this.sizesAndPivots[sizeIndex] = sprite.size;
+            this.sizesAndPivots[sizeIndex + 1] = sprite.pivot;
+
+            // Note here that we don't set the sorted index as DrawComputeBufferSpritesSystem sets it before rendering
 
             ++this.spriteCount;
             
@@ -243,14 +231,11 @@ namespace CommonEcs {
             this.capacity <<= 1; // Multiply by 2
             
             // Copy existing arrays to the new one
-            Expand(ref this.translationsAndScales);
-            Expand(ref this.rotations);
-            Expand(ref this.sizes);
-            Expand(ref this.pivots);
-            Expand(ref this.colors);
-            Expand(ref this.activeArray);
-            Expand(ref this.layerOrderArray);
-            Expand(ref this.sortedIndices);
+            Expand(ref this.float4Values, this.capacity * 3);
+            
+            Expand(ref this.sizesAndPivots, this.capacity << 1);
+            
+            Expand(ref this.intValues, this.capacity * 3);
             
             // Recreate the packed buffers since the capacity changed
             this.float4Buffer.Release();
@@ -268,8 +253,8 @@ namespace CommonEcs {
             SetMaterialParameters();
         }
 
-        private void Expand<T>(ref NativeArray<T> array) where T : unmanaged {
-            NativeArray<T> newArray = array.CopyAndExpand(this.capacity);
+        private static void Expand<T>(ref NativeArray<T> array, int newCapacity) where T : unmanaged {
+            NativeArray<T> newArray = array.CopyAndExpand(newCapacity);
             array.Dispose();
             array = newArray;
         }
@@ -294,11 +279,14 @@ namespace CommonEcs {
             // The inactive list should not have this index yet
             DotsAssert.IsFalse(this.inactiveList.Contains(managerIndex));
             
-            this.translationsAndScales[managerIndex] = new float4(10000, 10000, 10000, 0);
-            this.rotations[managerIndex] = quaternion.identity.value;
-            this.sizes[managerIndex] = new float2();
-            this.pivots[managerIndex] = new float2();
-            this.colors[managerIndex] = new Color(0, 0, 0, 0);
+            int float4Index = managerIndex * 3;
+            this.float4Values[float4Index] = new float4(10000, 10000, 10000, 0);
+            this.float4Values[float4Index + 1] = quaternion.identity.value;
+            this.float4Values[float4Index + 2] = new float4();
+            
+            int sizeIndex = managerIndex << 1;
+            this.sizesAndPivots[sizeIndex] = new float2();
+            this.sizesAndPivots[sizeIndex + 1] = new float2();
             
             this.inactiveList.Add(managerIndex);
 

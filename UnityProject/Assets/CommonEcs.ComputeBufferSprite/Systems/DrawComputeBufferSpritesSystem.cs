@@ -11,6 +11,14 @@ namespace CommonEcs {
     public partial class DrawComputeBufferSpritesSystem : SystemBase {
         private static readonly Bounds BOUNDS = new(Vector2.zero, Vector3.one * 100);
 
+        protected override void OnCreate() {
+            // Jobs that access the arrays in the sprite manager all use ManagerAdded. Registering it here makes 
+            // this.Dependency include those jobs so that sorting waits for them.
+            new EntityQueryBuilder(Allocator.Temp)
+                .WithAllRW<ManagerAdded>()
+                .Build(this);
+        }
+
         protected override void OnUpdate() {
             this.EntityManager.GetAllUniqueSharedComponents(
                 out NativeList<ComputeBufferSpriteManager> spriteManagers, Allocator.Temp);
@@ -27,11 +35,18 @@ namespace CommonEcs {
 
         // Sorts the indices based on alpha
         private void SortIndices(ref ComputeBufferSpriteManager spriteManager) {
-            JobHandle handle = new();
-
             int occupiedCount = spriteManager.OccupiedCount;
+            if (occupiedCount == 0) {
+                // Nothing to sort
+                return;
+            }
 
-            NativeArray<int> sortedIndices = spriteManager.SortedIndices;
+            JobHandle handle = this.Dependency;
+
+            // We sort in a temporary array since the sorted indices in the sprite manager are not contiguous.
+            // There's no need to clear as ResetSortedIndicesJob sets all values.
+            NativeArray<int> sortedIndices = CollectionHelper.CreateNativeArray<int>(occupiedCount, 
+                WorldUpdateAllocator, NativeArrayOptions.UninitializedMemory);
             ResetSortedIndicesJob resetJob = new() {
                 sortedIndices = sortedIndices
             };
@@ -39,7 +54,7 @@ namespace CommonEcs {
 
             NativeParallelHashSet<int> transparentIndices = new(occupiedCount, WorldUpdateAllocator);
             CollectTransparentIndicesJob collectTransparentIndicesJob = new() {
-                colors = spriteManager.Colors,
+                float4Values = spriteManager.Float4Values,
                 resultSet = transparentIndices.AsParallelWriter()
             };
             JobHandle collectHandle = 
@@ -57,8 +72,8 @@ namespace CommonEcs {
             // Sort the transparent entries by position and layer order
             // Note here that we only sort starting from the transparent entries
             SpriteIndexComparer comparer = new() {
-                translationsAndScales = spriteManager.TranslationsAndScales,
-                layerOrders = spriteManager.LayerOrderArray
+                float4Values = spriteManager.Float4Values,
+                intValues = spriteManager.IntValues
             };
 
             SortJob sortJob = new() {
@@ -68,6 +83,13 @@ namespace CommonEcs {
                 spriteCount = occupiedCount
             };
             handle = sortJob.Schedule(handle);
+
+            // Copy the sorted result to the sprite manager
+            SetSortedIndicesJob setSortedIndicesJob = new() {
+                sortedIndices = sortedIndices,
+                intValues = spriteManager.IntValues
+            };
+            handle = setSortedIndicesJob.ScheduleParallel(occupiedCount, 64, handle);
             
             handle.Complete();
         }
@@ -85,12 +107,13 @@ namespace CommonEcs {
         [BurstCompile]
         private struct CollectTransparentIndicesJob : IJobFor {
             [ReadOnly]
-            public NativeArray<Color> colors;
+            public NativeArray<float4> float4Values;
             
             public NativeParallelHashSet<int>.ParallelWriter resultSet;
             
             public void Execute(int index) {
-                if (colors[index].a < 0.99f) {
+                // The color is the third value of each sprite. Its w is the alpha.
+                if (this.float4Values[(index * 3) + 2].w < 0.99f) {
                     this.resultSet.Add(index);
                 }
             }
@@ -167,23 +190,38 @@ namespace CommonEcs {
             }
         }
 
+        [BurstCompile]
+        private struct SetSortedIndicesJob : IJobFor {
+            [ReadOnly]
+            public NativeArray<int> sortedIndices;
+
+            // Each execution only writes to its own index * 3
+            [NativeDisableParallelForRestriction]
+            public NativeArray<int> intValues;
+
+            public void Execute(int index) {
+                this.intValues[index * 3] = this.sortedIndices[index];
+            }
+        }
+
         private struct SpriteIndexComparer : IComparer<int> {
             [ReadOnly]
-            public NativeArray<float4> translationsAndScales;
+            public NativeArray<float4> float4Values;
 
             [ReadOnly]
-            public NativeArray<int> layerOrders;
+            public NativeArray<int> intValues;
             
             public int Compare(int a, int b) {
                 // We multiply by negative value here because higher order means to be rendered later
                 // This is also the calculation used in SpriteRendererIndexUv.shader.
                 // We also negate the order value since we want the more positive z to be earlier in the rendering
                 // More positive z means farther from the camera.
-                float4 aPos = this.translationsAndScales[a];
-                float aOrder = -(aPos.z + (this.layerOrders[a] * -0.001f));
+                // The position is in the first value of each sprite
+                float4 aPos = this.float4Values[a * 3];
+                float aOrder = -(aPos.z + (this.intValues[(a * 3) + 2] * -0.001f));
 
-                float4 bPos = this.translationsAndScales[b];
-                float bOrder = -(bPos.z + (this.layerOrders[b] * -0.001f));
+                float4 bPos = this.float4Values[b * 3];
+                float bOrder = -(bPos.z + (this.intValues[(b * 3) + 2] * -0.001f));
 
                 return aOrder.CompareTo(bOrder);
             }

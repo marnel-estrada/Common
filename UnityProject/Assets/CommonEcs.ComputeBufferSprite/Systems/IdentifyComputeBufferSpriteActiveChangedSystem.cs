@@ -43,7 +43,7 @@ namespace CommonEcs {
             TrackDeactivatedJob trackDeactivatedJob = new() {
                 managerAddedType = GetComponentTypeHandle<ManagerAdded>(),
                 activeType = GetComponentTypeHandle<Active>(),
-                activeArray = spriteManager.ActiveArray,
+                intValues = spriteManager.IntValues,
                 changedType = GetComponentTypeHandle<ComputeBufferSprite.Changed>(),
                 lastSystemVersion = this.LastSystemVersion
             };
@@ -52,7 +52,7 @@ namespace CommonEcs {
             TrackActivatedJob trackActivatedJob = new() {
                 managerAddedType = GetComponentTypeHandle<ManagerAdded>(),
                 activeType = GetComponentTypeHandle<Active>(),
-                activeArray = spriteManager.ActiveArray,
+                intValues = spriteManager.IntValues,
                 changedType = GetComponentTypeHandle<ComputeBufferSprite.Changed>(),
                 lastSystemVersion = this.LastSystemVersion
             };
@@ -69,7 +69,7 @@ namespace CommonEcs {
             public ComponentTypeHandle<Active> activeType;
 
             [ReadOnly]
-            public NativeArray<int> activeArray;
+            public NativeArray<int> intValues;
             
             public ComponentTypeHandle<ComputeBufferSprite.Changed> changedType;
             
@@ -86,7 +86,7 @@ namespace CommonEcs {
                 ChunkEntityEnumerator enumerator = new(useEnabledMask, chunkEnabledMask, chunk.Count);
                 while (enumerator.NextEntityIndex(out int i)) {
                     int managerIndex = managerAddedComponents[i].managerIndex;
-                    bool activeInArray = this.activeArray[managerIndex] > 0;
+                    bool activeInArray = this.intValues[(managerIndex * 3) + 1] > 0;
                     
                     // We set to changed if activeInArray is true. Note that the query
                     // already queries inactive sprites. So this means that if activeInArray
@@ -108,7 +108,7 @@ namespace CommonEcs {
             public ComponentTypeHandle<Active> activeType;
 
             [ReadOnly]
-            public NativeArray<int> activeArray;
+            public NativeArray<int> intValues;
             
             public ComponentTypeHandle<ComputeBufferSprite.Changed> changedType;
             
@@ -125,7 +125,7 @@ namespace CommonEcs {
                 ChunkEntityEnumerator enumerator = new(useEnabledMask, chunkEnabledMask, chunk.Count);
                 while (enumerator.NextEntityIndex(out int i)) {
                     int managerIndex = managerAddedComponents[i].managerIndex;
-                    bool activeInArray = this.activeArray[managerIndex] > 0;
+                    bool activeInArray = this.intValues[(managerIndex * 3) + 1] > 0;
                     
                     // We set changed to true when sprite is inactive from the manager array
                     // Note that we run this job on a query for active sprites only

@@ -37,9 +37,9 @@ namespace Common {
 
 		private static void ShowColorCode(bool show) {
 			if(show) {
-				EditorApplication.hierarchyWindowItemOnGUI += DrawHierarchyItem;
+				EditorApplication.hierarchyWindowItemByEntityIdOnGUI += DrawHierarchyItem;
 			} else {
-				EditorApplication.hierarchyWindowItemOnGUI -= DrawHierarchyItem;
+				EditorApplication.hierarchyWindowItemByEntityIdOnGUI -= DrawHierarchyItem;
 			}
 
 			EditorApplication.RepaintHierarchyWindow();
@@ -48,8 +48,8 @@ namespace Common {
 		private static Color DEFAULT_BACKGROUND_COLOR = new Color(1.0f, 1.0f, 1.0f, 0);
         private const int INDICATOR_WIDTH = 20;
 
-		private static void DrawHierarchyItem(int instanceId, Rect selectionRect) {
-			GameObject target = EditorUtility.InstanceIDToObject(instanceId) as GameObject;
+		private static void DrawHierarchyItem(EntityId entityId, Rect selectionRect) {
+			GameObject target = EditorUtility.EntityIdToObject(entityId) as GameObject;
 			if(target == null) {
 				return;
 			}
